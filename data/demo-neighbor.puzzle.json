@@ -1,0 +1,89 @@
+{
+  "format": "word-gunmu",
+  "version": 1,
+  "id": "demo-neighbor",
+  "name": "初见 · 邻接",
+  "difficulty": 1,
+  "width": 5,
+  "height": 5,
+  "wrap": false,
+  "condition": {
+    "basis": "n",
+    "intervals": [
+      {
+        "kind": "interval",
+        "a": 1,
+        "b": 1,
+        "openA": false,
+        "openB": false
+      }
+    ],
+    "intervalOp": "and",
+    "extras": [],
+    "extraOp": "and",
+    "combine": "and"
+  },
+  "letters": [
+    "S",
+    "K",
+    "C",
+    "A",
+    "T",
+    "U",
+    "R",
+    "D",
+    "L",
+    "M",
+    "N",
+    "P",
+    "E",
+    "N",
+    "O",
+    "B",
+    "E",
+    "E",
+    "L",
+    "W",
+    "F",
+    "E",
+    "E",
+    "L",
+    "L"
+  ],
+  "words": [
+    {
+      "id": "w1",
+      "text": "SUN",
+      "category": "自然",
+      "repeat": 1
+    },
+    {
+      "id": "w2",
+      "text": "CAT",
+      "category": "动物",
+      "repeat": 1
+    },
+    {
+      "id": "w3",
+      "text": "PEN",
+      "category": "文具",
+      "repeat": 1
+    },
+    {
+      "id": "w4",
+      "text": "OWL",
+      "category": "动物",
+      "repeat": 1
+    },
+    {
+      "id": "w5",
+      "text": "EEL",
+      "category": "动物",
+      "repeat": 2
+    }
+  ],
+  "meta": {
+    "createdAt": "2026-12-01T12:00:00.000Z",
+    "updatedAt": "2026-12-01T12:00:00.000Z"
+  }
+}

@@ -1,0 +1,100 @@
+{
+  "format": "word-gunmu",
+  "version": 1,
+  "id": "demo-wrap",
+  "name": "越界 · 骑士",
+  "difficulty": 5,
+  "width": 6,
+  "height": 6,
+  "wrap": true,
+  "condition": {
+    "basis": "n2",
+    "intervals": [
+      {
+        "kind": "interval",
+        "a": 5,
+        "b": 5,
+        "openA": false,
+        "openB": false
+      }
+    ],
+    "intervalOp": "and",
+    "extras": [],
+    "extraOp": "and",
+    "combine": "and"
+  },
+  "letters": [
+    "E",
+    "A",
+    "H",
+    "C",
+    "K",
+    "G",
+    "N",
+    "R",
+    "N",
+    "M",
+    "T",
+    "O",
+    "F",
+    "R",
+    "O",
+    "H",
+    "O",
+    "C",
+    "O",
+    "C",
+    "E",
+    "I",
+    "O",
+    "R",
+    "M",
+    "D",
+    "F",
+    "I",
+    "N",
+    "E",
+    "D",
+    "N",
+    "B",
+    "W",
+    "O",
+    "O"
+  ],
+  "words": [
+    {
+      "id": "w1",
+      "text": "MOON",
+      "category": "自然",
+      "repeat": 1
+    },
+    {
+      "id": "w2",
+      "text": "ECHO",
+      "category": "声音",
+      "repeat": 1
+    },
+    {
+      "id": "w3",
+      "text": "CODE",
+      "category": "科技",
+      "repeat": 1
+    },
+    {
+      "id": "w4",
+      "text": "RING",
+      "category": "物件",
+      "repeat": 1
+    },
+    {
+      "id": "w5",
+      "text": "ORBIT",
+      "category": "天文",
+      "repeat": 1
+    }
+  ],
+  "meta": {
+    "createdAt": "2026-12-01T12:00:00.000Z",
+    "updatedAt": "2026-12-01T12:00:00.000Z"
+  }
+}

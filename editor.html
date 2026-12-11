@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f3f1ec">
+  <meta name="description" content="字格 Word Gunmu 关卡编辑器：放置字母、录入标答、设定距离条件。">
+  <title>关卡编辑器 · 字格 Word Gunmu</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="index.html" aria-label="返回关卡库">
+        <span class="brand-mark">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <path d="M6 18L18 6" stroke="#8fd0c6"/>
+            <circle cx="6" cy="6" r="1.7" fill="currentColor" stroke="none"/>
+            <circle cx="18" cy="18" r="1.7" fill="currentColor" stroke="none"/>
+            <circle cx="18" cy="6" r="1.1" fill="currentColor" stroke="none" opacity=".5"/>
+            <circle cx="6" cy="18" r="1.1" fill="currentColor" stroke="none" opacity=".5"/>
+          </svg>
+        </span>
+        <span class="brand-text"><strong>字格</strong><small>WORD GUNMU</small></span>
+      </a>
+      <div class="top-actions">
+        <a class="btn btn-ghost icon-only" id="playLink" href="#" aria-label="试玩此关卡" title="试玩">
+          <svg class="icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="none"/></svg>
+          <span class="btn-label">试玩</span>
+        </a>
+        <button class="btn btn-ghost icon-only" id="rulesBtn" type="button" aria-label="规则与按钮图例" title="规则">
+          <svg class="icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M8 7h8M8 11h6"/></svg>
+          <span class="btn-label">规则</span>
+        </button>
+        <button class="btn btn-primary" id="saveBtn" type="button">
+          <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h12l2 2v16H5z"/><path d="M8 3v6h8V3"/><path d="M8 15h8v6H8z"/></svg>
+          <span>保存</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page" id="main">
+    <section class="card level-head" id="levelHead">
+      <div>
+        <div class="eyebrow" style="padding-left:2px">关卡编辑器</div>
+        <input class="name-input" id="nameInput" maxlength="40" aria-label="关卡名称" autocomplete="off" spellcheck="false" value="加载中…">
+        <div class="stats-strip" id="statsStrip"></div>
+        <div class="save-status" id="saveStatus"><span class="badge-dot"></span><span>正在载入…</span></div>
+      </div>
+      <div class="level-head-right">
+        <div>
+          <input class="input diff-input" id="diffInput" type="number" min="1" max="10" step="1" inputmode="numeric" aria-label="预估难度">
+          <span class="field-label-inline">难度</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card tool-card" aria-label="编辑工具">
+      <div class="tool-row">
+        <span class="tool-label">历史</span>
+        <button class="icon-btn bordered" id="undoBtn" type="button" title="撤销 (Ctrl+Z)" aria-label="撤销">
+          <svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7H5v-4"/><path d="M5 7a8 8 0 1 1-1.2 8"/></svg>
+        </button>
+        <button class="icon-btn bordered" id="redoBtn" type="button" title="重做 (Ctrl+Shift+Z)" aria-label="重做">
+          <svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 7h4v4"/><path d="M19 7a8 8 0 1 0 1.2 8"/></svg>
+        </button>
+        <span class="tool-sep"></span>
+        <button class="btn btn-ghost" id="randomBtn" type="button">
+          <svg class="icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>
+          随机填字
+        </button>
+        <button class="btn btn-ghost" id="sizeBtn" type="button">
+          <svg class="icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg>
+          棋盘尺寸
+        </button>
+        <button class="cond-btn" id="condBtn" type="button" title="修改判定条件">
+          <svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+          <span class="mono" id="condBtnText">条件</span>
+        </button>
+        <button class="btn btn-ghost" id="solveBtn" type="button">
+          <svg class="icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4c5-3 9 3 14 0v9c-5 3-9-3-14 0"/></svg>
+          求解 / 校验
+        </button>
+        <span class="tool-spacer"></span>
+        <button class="btn btn-ghost" id="ioBtn" type="button">
+          <svg class="icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9"/><path d="M7 14l5-5 5 5"/><path d="M4 5h16"/></svg>
+          导入 / 导出
+        </button>
+      </div>
+      <div class="alphabet" id="alphabet" aria-label="字母刷"></div>
+      <div class="edit-mode-banner" id="modeBanner" hidden></div>
+    </section>
+
+    <section class="card board-card" id="boardCard">
+      <div class="board-top">
+        <div class="board-top-left">
+          <span class="board-title"><svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 4v16M15 4v16M4 9h16M4 15h16"/></svg>棋盘</span>
+          <span class="chip mono" id="boardSizeChip">5 × 5</span>
+          <span class="chip ghost" id="boardFillChip">0 格</span>
+          <span class="chip gold" id="boardWrapChip" hidden>穿越边界</span>
+        </div>
+        <div class="board-top-right">
+          <button class="icon-btn sm" id="zoomOutBtn" type="button" aria-label="缩小棋盘">
+            <svg class="icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/><path d="M7.5 10.5h6"/></svg>
+          </button>
+          <span class="zoom-value" id="zoomValue">100%</span>
+          <button class="icon-btn sm" id="zoomInBtn" type="button" aria-label="放大棋盘">
+            <svg class="icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/><path d="M10.5 7.5v6M7.5 10.5h6"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="board-viewport" id="boardViewport">
+        <div class="board-center">
+          <div class="board" id="board" role="grid" aria-label="关卡棋盘">
+            <div class="board-cells" id="boardCells"></div>
+            <svg class="board-svg" id="boardSvg" viewBox="0 0 5 5" aria-hidden="true"></svg>
+          </div>
+        </div>
+      </div>
+      <div class="board-legend">
+        <span class="legend-key"><span class="legend-swatch"></span>正在连线</span>
+        <span class="legend-key"><span class="legend-swatch blue"></span>已录标答</span>
+        <span class="legend-key"><span class="legend-swatch gold"></span>智能填词起点</span>
+        <span class="muted" style="margin-left:auto">标答必须是一条直线 · 字母可重复使用</span>
+      </div>
+    </section>
+
+    <section class="card" style="margin-top:14px" aria-labelledby="wordsTitle">
+      <div class="words-head">
+        <div>
+          <h2 id="wordsTitle">题目列表</h2>
+          <div class="sub" id="wordsSub">还没有单词，先添加一个吧。</div>
+        </div>
+        <button class="btn btn-primary btn-sm" id="addWordBtn" type="button">
+          <svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          添加单词
+        </button>
+      </div>
+      <div class="words-body">
+        <div class="word-grid" id="wordGrid"></div>
+      </div>
+    </section>
+
+    <div class="foot-note">
+      <span>修改会自动保存在此浏览器 · 建议同时导出题目与答案两份 JSON</span>
+      <span id="footCond"></span>
+    </div>
+  </main>
+
+  <script defer src="js/core.js"></script>
+  <script defer src="js/store.js"></script>
+  <script defer src="js/ui.js"></script>
+  <script defer src="js/rules.js"></script>
+  <script defer src="js/editor.js"></script>
+</body>
+</html>
