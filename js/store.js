@@ -194,6 +194,8 @@
     const existing = getAnswer(answer.puzzleId);
     if (existing) {
       Object.assign(existing.solutions, answer.solutions);
+      existing.checks = existing.checks || {};
+      Object.assign(existing.checks, answer.checks || {});
       if (answer.check) existing.check = answer.check;
       return saveAnswer(existing);
     }

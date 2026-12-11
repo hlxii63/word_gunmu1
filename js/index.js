@@ -112,7 +112,10 @@
       '<span class="chip ghost" title="' + UI.escapeHtml(w.text + (w.category ? ' · ' + w.category : '') + (w.repeat > 1 ? ' ×' + w.repeat : '')) + '">' +
       UI.escapeHtml(w.text) + (w.repeat > 1 ? '<span class="muted">×' + w.repeat + '</span>' : '') + '</span>'
     ).join('') + (more > 0 ? '<span class="more">+' + more + '</span>' : '');
-    const rule = C.describeCondition(p.condition);
+    const wordRules = Array.from(new Set(p.words.map(w => C.describeCondition(C.wordCondition(p, w)))));
+    const rule = wordRules.length > 1
+      ? wordRules.length + ' 种每词条件'
+      : (wordRules[0] || '每个单词独立条件');
     let statusClass = '';
     let statusText = '';
     if (!words.length) {

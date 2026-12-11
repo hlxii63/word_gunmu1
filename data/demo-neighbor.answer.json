@@ -98,6 +98,12 @@
       ]
     ]
   },
-  "check": "dx*dx + dy*dy == 1",
-  "updatedAt": "2026-12-01T12:00:00.000Z"
+  "updatedAt": "2026-12-01T12:00:00.000Z",
+  "checks": {
+    "w1": "dx*dx + dy*dy == 1",
+    "w2": "dx*dx + dy*dy == 1",
+    "w3": "dx*dx + dy*dy == 1",
+    "w4": "dx*dx + dy*dy == 1",
+    "w5": "dx*dx + dy*dy == 1"
+  }
 }

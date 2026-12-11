@@ -682,6 +682,60 @@
     return false;
   }
 
+  /**
+   * 取某个单词自己的距离条件；旧数据没有 per-word 条件时回退到关卡条件。
+   */
+  function wordCondition(puzzle, wordOrId) {
+    const word = typeof wordOrId === 'string'
+      ? ((puzzle && puzzle.words) || []).find(w => w.id === wordOrId)
+      : wordOrId;
+    return normalizeCondition(
+      (word && word.condition) ||
+      (puzzle && puzzle.condition) ||
+      defaultCondition()
+    );
+  }
+
+  function categoryName(word) {
+    return String((word && word.category) || '').trim().slice(0, 24);
+  }
+
+  /**
+   * 分类顺序：优先使用 puzzle.categories，再补上单词里出现但尚未登记的分类。
+   * 空字符串代表“未分类”，始终排在最后。
+   */
+  function categoriesInOrder(puzzle) {
+    const out = [];
+    const add = value => {
+      const name = String(value == null ? '' : value).trim().slice(0, 24);
+      if (name && !out.includes(name)) out.push(name);
+    };
+    if (puzzle && Array.isArray(puzzle.categories)) puzzle.categories.forEach(add);
+    ((puzzle && puzzle.words) || []).forEach(w => add(categoryName(w)));
+    return out;
+  }
+
+  function groupWordsByCategory(puzzle) {
+    const order = categoriesInOrder(puzzle);
+    const groups = order.map(name => ({ name, words: [] }));
+    const byName = new Map(groups.map(g => [g.name, g]));
+    const uncategorized = { name: '', words: [] };
+    ((puzzle && puzzle.words) || []).forEach(word => {
+      const name = categoryName(word);
+      if (!name) uncategorized.words.push(word);
+      else byName.get(name).words.push(word);
+    });
+    if (uncategorized.words.length) groups.push(uncategorized);
+    return groups.filter(group => group.words.length > 0);
+  }
+
+  function answerCheck(answer, wordId) {
+    if (!answer) return '';
+    const checks = answer.checks && typeof answer.checks === 'object' ? answer.checks : {};
+    if (wordId && checks[wordId]) return String(checks[wordId]).trim();
+    return String(answer.check || '').trim();
+  }
+
   function conditionWarnings(input) {
     const cond = normalizeCondition(input);
     const warnings = [];
@@ -757,6 +811,7 @@
     if (!W || !H) throw new Error('关卡缺少有效的 width / height。');
     const now = nowIso();
     const meta = Object.assign({}, input.meta || {});
+    const legacyCondition = normalizeCondition(input.condition);
     const puzzle = {
       format: 'word-gunmu',
       version: VERSION,
@@ -766,8 +821,10 @@
       width: W,
       height: H,
       wrap: !!input.wrap || !!(input.condition && input.condition.wrap),
-      condition: normalizeCondition(input.condition),
+      // 顶层 condition 仅用于兼容旧数据；每个单词自己保存一份条件。
+      condition: legacyCondition,
       letters: normalizeLetters(input.letters, W, H),
+      categories: [],
       words: [],
       meta: {
         createdAt: meta.createdAt || input.createdAt || now,
@@ -787,8 +844,9 @@
       puzzle.words.push({
         id: safeId(w.id, 'w'),
         text,
-        category: String(w.category == null ? '' : w.category).slice(0, 24),
-        repeat: clamp(Math.round(Number(w.repeat) || 1), 1, 30)
+        category: String(w.category == null ? '' : w.category).trim().slice(0, 24),
+        repeat: clamp(Math.round(Number(w.repeat) || 1), 1, 30),
+        condition: normalizeCondition(w.condition || legacyCondition)
       });
     });
     const ids = new Set();
@@ -796,6 +854,15 @@
       if (ids.has(w.id)) w.id = newId('w');
       ids.add(w.id);
     });
+    // 分类顺序独立保存；未登记但被单词使用的分类自动补到末尾。
+    const categories = [];
+    const addCategory = value => {
+      const name = String(value == null ? '' : value).trim().slice(0, 24);
+      if (name && !categories.includes(name)) categories.push(name);
+    };
+    if (Array.isArray(input.categories)) input.categories.forEach(addCategory);
+    puzzle.words.forEach(w => addCategory(w.category));
+    puzzle.categories = categories;
     return puzzle;
   }
 
@@ -832,11 +899,20 @@
       });
       if (paths.length) solutions[wordId] = paths;
     });
+    const checks = {};
+    const rawChecks = input.checks && typeof input.checks === 'object' ? input.checks : {};
+    Object.keys(rawChecks).forEach(wordId => {
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(wordId) || wordId === '__proto__' || wordId === 'prototype' || wordId === 'constructor') return;
+      const expr = String(rawChecks[wordId] == null ? '' : rawChecks[wordId]).trim();
+      if (expr) checks[wordId] = expr;
+    });
     return {
       format: 'word-gunmu-answer',
       version: VERSION,
       puzzleId: pid,
       solutions,
+      checks,
+      // 旧版答案文件只有一个 check；保留读取兼容，新版按单词写入 checks。
       check: String(input.check || input.validation || '').trim(),
       updatedAt: input.updatedAt || nowIso()
     };
@@ -848,6 +924,7 @@
       version: VERSION,
       puzzleId,
       solutions: {},
+      checks: {},
       check: '',
       updatedAt: nowIso()
     };
@@ -1141,7 +1218,7 @@
       list.forEach(path => {
         const res = validatePath({
           letters: puzzle.letters, W: puzzle.width, H: puzzle.height,
-          condition: puzzle.condition, wrap: puzzle.wrap,
+          condition: wordCondition(puzzle, word), wrap: puzzle.wrap,
           word: word.text, path
         });
         if (res.ok) out.valid[word.id].push(path);
@@ -1155,7 +1232,7 @@
   /**
    * 开发端“等价整数关系”校验：把校验公式和判定条件在所有可达位移上逐一比较。
    */
-  function checkEquivalence(puzzle, checkExpr) {
+  function checkEquivalence(puzzle, checkExpr, condition) {
     const expr = String(checkExpr || '').trim();
     if (!expr) return { ok: false, error: '未填写校验公式。' };
     try {
@@ -1165,7 +1242,7 @@
     }
     const W = puzzle.width;
     const H = puzzle.height;
-    const cond = normalizeCondition(puzzle.condition);
+    const cond = normalizeCondition(condition || puzzle.condition);
     const seen = new Set();
     const mismatches = [];
     let total = 0;
@@ -1214,10 +1291,10 @@
   /**
    * 列出当前棋盘上所有可能的不同位移（含穿越后的等价位移）。
    */
-  function allowedOffsets(puzzle) {
+  function allowedOffsets(puzzle, condition) {
     const W = puzzle.width;
     const H = puzzle.height;
-    const cond = normalizeCondition(puzzle.condition);
+    const cond = normalizeCondition(condition || puzzle.condition);
     const map = new Map();
     for (let y1 = 0; y1 < H; y1++) {
       for (let x1 = 0; x1 < W; x1++) {
@@ -1297,7 +1374,7 @@
     for (const word of words) {
       const res = findPaths({
         letters: puzzle.letters, W: puzzle.width, H: puzzle.height,
-        condition: puzzle.condition, wrap: puzzle.wrap,
+        condition: wordCondition(puzzle, word), wrap: puzzle.wrap,
         word: word.text,
         limit: 1,
         maxNodes: 80000,
@@ -1356,6 +1433,7 @@
     compileExpr, evaluateExpression, validateExpression, expressionIsBoolean,
     normalizeCondition, defaultCondition, evalCondition, describeCondition,
     conditionIsPermissive, conditionWarnings, intervalMatches,
+    wordCondition, categoryName, categoriesInOrder, groupWordsByCategory, answerCheck,
     emptyLetters, normalizeLetters, newPuzzle, normalizePuzzle,
     normalizeAnswer, emptyAnswer, totalRequired, puzzleStats,
     buildAdjacency, buildCellGrid, findPaths, validatePath, validateSolutions,

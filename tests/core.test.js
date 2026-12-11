@@ -83,15 +83,15 @@ test('示例题与答案分离且都满足直线规则', () => {
   const answer = JSON.parse(fs.readFileSync(path.join(__dirname, '../data/demo-neighbor.answer.json'), 'utf8'));
   assert.ok(!('solutions' in puzzle));
   assert.ok(!('validation' in puzzle));
-  assert.ok(answer.check);
+  assert.ok(answer.checks && answer.checks.w1);
   const p = C.normalizePuzzle(puzzle);
   const a = C.normalizeAnswer(answer, p.id);
   const check = C.validateSolutions(p, a);
   p.words.forEach(w => {
     assert.ok(check.valid[w.id].length >= w.repeat, w.text + ' 应有足够标答');
     assert.strictEqual(check.invalid[w.id].length, 0, w.text + ' 不能有失效标答');
+    assert.strictEqual(C.checkEquivalence(p, C.answerCheck(a, w.id), w.condition).ok, true);
   });
-  assert.strictEqual(C.checkEquivalence(p, a.check).ok, true);
 });
 
 test('穿越示例的每条标答都共线', () => {
@@ -101,11 +101,53 @@ test('穿越示例的每条标答都共线', () => {
     a.solutions[w.id].forEach(path => {
       const v = C.validatePath({
         letters: p.letters, W: p.width, H: p.height,
-        condition: p.condition, wrap: p.wrap, word: w.text, path
+        condition: C.wordCondition(p, w), wrap: p.wrap, word: w.text, path
       });
       assert.strictEqual(v.ok, true, w.text + ' ' + C.pathKey(path));
     });
   });
+});
+
+test('每个单词可以有自己的距离条件', () => {
+  const base = {
+    width: 4, height: 4, wrap: false,
+    condition: { basis: 'n', intervals: [{ a: 1, b: 1 }] },
+    letters: ['A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P'],
+    words: [
+      { id: 'w1', text: 'ABC', category: '甲', repeat: 1 },
+      { id: 'w2', text: 'CDE', category: '乙', repeat: 1 }
+    ]
+  };
+  const p = C.normalizePuzzle(base);
+  p.words[1].condition = C.normalizeCondition({ basis: 'n', intervals: [{ a: 2, b: 2 }] });
+  assert.strictEqual(C.describeCondition(C.wordCondition(p, 'w1')), 'n = 1');
+  assert.strictEqual(C.describeCondition(C.wordCondition(p, 'w2')), 'n = 2');
+  assert.strictEqual(C.pathIsStraight([[0,0],[0,2],[0,3]], 4, 4, false), true);
+});
+
+test('分类顺序、分组和旧数据回退', () => {
+  const p = C.normalizePuzzle({
+    width: 3, height: 3,
+    condition: { basis: 'n', intervals: [{ a: 1, b: 1 }] },
+    words: [
+      { id: 'a', text: 'AB', category: '动物' },
+      { id: 'b', text: 'CD', category: '自然' },
+      { id: 'c', text: 'EF', category: '动物' }
+    ],
+    categories: ['自然', '动物']
+  });
+  assert.deepStrictEqual(p.categories, ['自然', '动物']);
+  const groups = C.groupWordsByCategory(p);
+  assert.deepStrictEqual(groups.map(g => g.name), ['自然', '动物']);
+  assert.deepStrictEqual(groups[1].words.map(w => w.text), ['AB', 'EF']);
+  assert.strictEqual(C.describeCondition(C.wordCondition(p, 'a')), 'n = 1');
+});
+
+test('旧版答案的单一 check 仍可回退读取', () => {
+  const a = C.normalizeAnswer({ puzzleId: 'x', solutions: {}, check: 'dx*dx + dy*dy == 1' });
+  assert.strictEqual(C.answerCheck(a, 'any'), 'dx*dx + dy*dy == 1');
+  a.checks.w1 = 'dx*dx + dy*dy == 4';
+  assert.strictEqual(C.answerCheck(a, 'w1'), 'dx*dx + dy*dy == 4');
 });
 
 console.log('\nall tests passed.');

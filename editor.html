@@ -75,9 +75,9 @@
           <svg class="icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg>
           棋盘尺寸
         </button>
-        <button class="cond-btn" id="condBtn" type="button" title="修改判定条件">
+        <button class="cond-btn" id="condBtn" type="button" title="修改当前选中单词的判定条件">
           <svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
-          <span class="mono" id="condBtnText">条件</span>
+          <span class="mono" id="condBtnText">先选单词</span>
         </button>
         <button class="btn btn-ghost" id="solveBtn" type="button">
           <svg class="icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4c5-3 9 3 14 0v9c-5 3-9-3-14 0"/></svg>
@@ -139,7 +139,7 @@
         </button>
       </div>
       <div class="words-body">
-        <div class="word-grid" id="wordGrid"></div>
+        <div class="word-groups" id="wordGrid"></div>
       </div>
     </section>
 

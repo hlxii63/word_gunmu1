@@ -23,7 +23,8 @@
     demoTimer: null,
     zoom: 1,
     baseCell: 56,
-    focusCell: null
+    focusCell: null,
+    collapsedCategories: new Set()
   };
 
   let els = {};
@@ -123,6 +124,14 @@
 
   function bindEvents() {
     els.wordGrid.addEventListener('click', event => {
+      const toggle = event.target.closest('[data-act="toggle-category"]');
+      if (toggle) {
+        const name = String(toggle.dataset.category || '');
+        if (state.collapsedCategories.has(name)) state.collapsedCategories.delete(name);
+        else state.collapsedCategories.add(name);
+        renderWords();
+        return;
+      }
       const card = event.target.closest('.word-card');
       if (!card) return;
       const word = state.puzzle.words.find(w => w.id === card.dataset.word);
@@ -302,7 +311,7 @@
         if (!Array.isArray(path)) return;
         const check = C.validatePath({
           letters: state.puzzle.letters, W: state.puzzle.width, H: state.puzzle.height,
-          condition: state.puzzle.condition, wrap: state.puzzle.wrap,
+          condition: C.wordCondition(state.puzzle, word), wrap: state.puzzle.wrap,
           word: word.text, path
         });
         if (!check.ok) return;
@@ -376,17 +385,14 @@
   function renderHead() {
     const p = state.puzzle;
     els.title.innerHTML = UI.escapeHtml(p.name) + (p.wrap ? '<span class="wrap-star" title="可穿越边界">*</span>' : '');
-    const categories = [];
-    p.words.forEach(w => {
-      if (w.category && !categories.includes(w.category)) categories.push(w.category);
-    });
+    const categories = C.categoriesInOrder(p);
     els.meta.innerHTML =
       '<span class="chip accent">难度 ' + (Number.isInteger(p.difficulty) ? p.difficulty : Number(p.difficulty).toFixed(1)) + '</span>' +
       '<span class="chip mono">' + p.width + ' × ' + p.height + '</span>' +
       '<span class="chip">' + p.words.length + ' 个单词</span>' +
       (p.wrap ? '<span class="chip gold">' + UI.icon('refresh', 12) + '可穿越边界</span>' : '') +
       categories.slice(0, 3).map(c => '<span class="chip ghost">' + UI.escapeHtml(c) + '</span>').join('');
-    els.condText.innerHTML = '每步距离需满足 <span class="mono">' + UI.escapeHtml(C.describeCondition(p.condition)) + '</span>';
+    els.condText.innerHTML = '每个单词有<strong>各自的距离条件</strong>，选中单词后会显示在这里。';
     els.condExtra.innerHTML =
       '<span class="chip accent">必须连成直线</span>' +
       (p.wrap ? '<span class="chip gold">边界可穿越 *</span>' : '') +
@@ -528,42 +534,80 @@
   function renderWords() {
     const p = state.puzzle;
     const selected = state.selectedWordId;
-    els.wordGrid.innerHTML = p.words.map(word => {
-      const paths = foundPaths(word.id);
-      const done = paths.length >= word.repeat;
-      const count = Math.min(paths.length, word.repeat);
-      const pct = Math.min(100, Math.round((paths.length / word.repeat) * 100));
-      const textStyle = pct > 0 ? ' style="background-image:linear-gradient(90deg, var(--green) ' + pct + '%, var(--ink) ' + pct + '%)"' : '';
-      const classes = ['word-card', 'selectable'];
-      if (word.id === selected) classes.push('selected');
-      if (done) classes.push('complete');
-      const dots = word.repeat <= 8
-        ? '<span class="progress-dots">' + Array.from({ length: word.repeat }, (_, i) => '<i class="' + (i < paths.length ? 'on' : '') + '"></i>').join('') + '</span>'
-        : '';
-      return '<button class="' + classes.join(' ') + '" type="button" data-word="' + UI.escapeHtml(word.id) + '" aria-label="' +
-          UI.escapeHtml(word.text + (done ? '，已完成' : '，' + count + ' / ' + word.repeat)) + '">' +
-        '<div class="word-card-main">' +
-          '<div style="min-width:0">' +
-            '<div class="' + (pct ? 'word-text' : 'word-text plain') + '"' + textStyle + '>' + UI.escapeHtml(word.text) + '</div>' +
-            '<div class="word-meta">' +
-              (word.category ? '<span class="chip">' + UI.escapeHtml(word.category) + '</span>' : '<span class="chip ghost">未分类</span>') +
-              (word.repeat > 1 ? '<span class="chip gold">需找 ' + word.repeat + ' 次</span>' : '') +
-              (done ? '<span class="chip green">' + UI.icon('check', 11) + '完成</span>' : '') +
+    const groups = C.groupWordsByCategory(p);
+    els.wordGrid.innerHTML = '<div class="word-groups">' + groups.map(group => {
+      const collapsed = state.collapsedCategories.has(group.name);
+      const totalRequired = group.words.reduce((sum, w) => sum + w.repeat, 0);
+      const doneRequired = group.words.reduce((sum, w) => {
+        return sum + Math.min(w.repeat, foundPaths(w.id).length);
+      }, 0);
+      const pct = totalRequired ? Math.round((doneRequired / totalRequired) * 100) : 0;
+      const cards = group.words.map(word => {
+        const paths = foundPaths(word.id);
+        const done = paths.length >= word.repeat;
+        const count = Math.min(paths.length, word.repeat);
+        const wordPct = Math.min(100, Math.round((paths.length / word.repeat) * 100));
+        const textStyle = wordPct > 0 ? ' style="background-image:linear-gradient(90deg, var(--green) ' + wordPct + '%, var(--ink) ' + wordPct + '%)"' : '';
+        const classes = ['word-card', 'selectable'];
+        if (word.id === selected) classes.push('selected');
+        if (done) classes.push('complete');
+        const dots = word.repeat <= 8
+          ? '<span class="progress-dots">' + Array.from({ length: word.repeat }, (_, i) => '<i class="' + (i < paths.length ? 'on' : '') + '"></i>').join('') + '</span>'
+          : '';
+        return '<button class="' + classes.join(' ') + '" type="button" data-word="' + UI.escapeHtml(word.id) + '" aria-label="' +
+            UI.escapeHtml(word.text + (done ? '，已完成' : '，' + count + ' / ' + word.repeat)) + '">' +
+          '<div class="word-card-main">' +
+            '<div style="min-width:0">' +
+              '<div class="' + (wordPct ? 'word-text' : 'word-text plain') + '"' + textStyle + '>' + UI.escapeHtml(word.text) + '</div>' +
+              '<div class="word-meta">' +
+                '<span class="chip ghost cond-chip" title="此单词的距离条件">' + UI.escapeHtml(C.describeCondition(C.wordCondition(p, word))) + '</span>' +
+                (word.repeat > 1 ? '<span class="chip gold">需找 ' + word.repeat + ' 次</span>' : '') +
+                (done ? '<span class="chip green">' + UI.icon('check', 11) + '完成</span>' : '') +
+              '</div>' +
+            '</div>' +
+            '<div class="word-progress">' +
+              '<span class="word-fraction"><strong>' + count + '</strong> / ' + word.repeat + '</span>' +
+              dots +
+              (done ? '<span class="word-check">' + UI.icon('check', 15) + '</span>' : '') +
             '</div>' +
           '</div>' +
-          '<div class="word-progress">' +
-            '<span class="word-fraction"><strong>' + count + '</strong> / ' + word.repeat + '</span>' +
-            dots +
-            (done ? '<span class="word-check">' + UI.icon('check', 15) + '</span>' : '') +
+        '</button>';
+      }).join('');
+      return '<section class="word-group' + (collapsed ? ' collapsed' : '') + '" data-group="' + UI.escapeHtml(group.name) + '">' +
+        '<div class="word-group-head">' +
+          '<button class="word-group-toggle" type="button" data-act="toggle-category" data-category="' + UI.escapeHtml(group.name) + '" aria-expanded="' + String(!collapsed) + '">' +
+            '<span class="group-chevron">' + UI.icon('chevronDown', 14) + '</span>' +
+            '<span class="word-group-title">' + (group.name ? UI.escapeHtml(group.name) : '<span class="muted">未分类</span>') + '</span>' +
+            '<span class="chip ghost">' + group.words.length + ' 题</span>' +
+          '</button>' +
+          '<div class="word-group-progress" title="' + doneRequired + ' / ' + totalRequired + ' 次连线">' +
+            '<div class="word-group-bar"><i style="width:' + pct + '%"></i></div>' +
+            '<span class="mono">' + doneRequired + ' / ' + totalRequired + '</span>' +
           '</div>' +
         '</div>' +
-      '</button>';
-    }).join('');
+        '<div class="word-grid"' + (collapsed ? ' hidden' : '') + '>' + cards + '</div>' +
+      '</section>';
+    }).join('') + '</div>';
     updateProgressChips();
+  }
+
+  function ensureCategoryOpen(word) {
+    if (!word) return;
+    state.collapsedCategories.delete(C.categoryName(word));
+  }
+
+  function renderConditionBanner(word) {
+    if (!word) {
+      els.condText.innerHTML = '每个单词有<strong>各自的距离条件</strong>，选中单词后会显示在这里。';
+      return;
+    }
+    els.condText.innerHTML = '「<strong>' + UI.escapeHtml(word.text) + '</strong>」每步距离需满足 ' +
+      '<span class="mono">' + UI.escapeHtml(C.describeCondition(C.wordCondition(state.puzzle, word))) + '</span>';
   }
 
   function renderTarget() {
     const word = wordById(state.selectedWordId);
+    renderConditionBanner(word);
     els.targetWord.innerHTML = '';
     if (!word) {
       const remaining = firstIncompleteWord();
@@ -615,6 +659,7 @@
     const word = wordById(wordId);
     if (!word || isWordComplete(word)) return;
     cancelDemo();
+    ensureCategoryOpen(word);
     state.selectedWordId = wordId;
     state.draft = [];
     state.badStep = null;
@@ -710,7 +755,7 @@
       letters: state.puzzle.letters,
       W: state.puzzle.width,
       H: state.puzzle.height,
-      condition: state.puzzle.condition,
+      condition: C.wordCondition(state.puzzle, word),
       wrap: state.puzzle.wrap,
       word: word.text,
       path: state.draft
@@ -760,7 +805,10 @@
     }
     if (wordDone && !state.finished) {
       const next = firstIncompleteWord();
-      if (next) state.selectedWordId = next.id;
+      if (next) {
+        state.selectedWordId = next.id;
+        ensureCategoryOpen(next);
+      }
     }
     renderAll();
     saveProgress();
@@ -885,16 +933,19 @@
     });
     const letters = Object.keys(counts).filter(ch => counts[ch] > 0)
       .sort((a, b) => counts[b] - counts[a] || a.localeCompare(b));
-    const categories = [];
-    p.words.forEach(w => {
-      if (w.category && !categories.includes(w.category)) categories.push(w.category);
-    });
+    const categories = C.categoriesInOrder(p);
     const body =
       '<div class="summary-box" style="margin-bottom:14px">' +
-        '<span class="label">棋盘与条件</span>' +
+        '<span class="label">棋盘</span>' +
         p.width + ' × ' + p.height + ' 格 · 已填 ' + (p.width * p.height - blanks) + ' 格' +
-        '<br><span class="mono">' + UI.escapeHtml(C.describeCondition(p.condition)) + '</span>' +
         (p.wrap ? ' · 可穿越边界' : '') +
+      '</div>' +
+      '<div class="field" style="margin-bottom:12px">' +
+        '<span class="field-label">各词距离条件</span>' +
+        '<div class="btn-row" style="gap:5px;margin-top:4px">' +
+          p.words.map(w => '<span class="chip ghost mono" title="' + UI.escapeHtml(w.text + '：' + C.describeCondition(C.wordCondition(p, w))) + '">' +
+            UI.escapeHtml(w.text + ' · ' + C.describeCondition(C.wordCondition(p, w))) + '</span>').join('') +
+        '</div>' +
       '</div>' +
       '<div class="field" style="margin-bottom:12px">' +
         '<span class="field-label">字母数量</span>' +

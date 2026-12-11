@@ -55,35 +55,120 @@
       "id": "w1",
       "text": "SUN",
       "category": "自然",
-      "repeat": 1
+      "repeat": 1,
+      "condition": {
+        "basis": "n",
+        "intervals": [
+          {
+            "kind": "interval",
+            "a": 1,
+            "b": 1,
+            "openA": false,
+            "openB": false
+          }
+        ],
+        "intervalOp": "and",
+        "extras": [],
+        "extraOp": "and",
+        "combine": "and"
+      }
     },
     {
       "id": "w2",
       "text": "CAT",
       "category": "动物",
-      "repeat": 1
+      "repeat": 1,
+      "condition": {
+        "basis": "n",
+        "intervals": [
+          {
+            "kind": "interval",
+            "a": 1,
+            "b": 1,
+            "openA": false,
+            "openB": false
+          }
+        ],
+        "intervalOp": "and",
+        "extras": [],
+        "extraOp": "and",
+        "combine": "and"
+      }
     },
     {
       "id": "w3",
       "text": "PEN",
       "category": "文具",
-      "repeat": 1
+      "repeat": 1,
+      "condition": {
+        "basis": "n",
+        "intervals": [
+          {
+            "kind": "interval",
+            "a": 1,
+            "b": 1,
+            "openA": false,
+            "openB": false
+          }
+        ],
+        "intervalOp": "and",
+        "extras": [],
+        "extraOp": "and",
+        "combine": "and"
+      }
     },
     {
       "id": "w4",
       "text": "OWL",
       "category": "动物",
-      "repeat": 1
+      "repeat": 1,
+      "condition": {
+        "basis": "n",
+        "intervals": [
+          {
+            "kind": "interval",
+            "a": 1,
+            "b": 1,
+            "openA": false,
+            "openB": false
+          }
+        ],
+        "intervalOp": "and",
+        "extras": [],
+        "extraOp": "and",
+        "combine": "and"
+      }
     },
     {
       "id": "w5",
       "text": "EEL",
       "category": "动物",
-      "repeat": 2
+      "repeat": 2,
+      "condition": {
+        "basis": "n",
+        "intervals": [
+          {
+            "kind": "interval",
+            "a": 1,
+            "b": 1,
+            "openA": false,
+            "openB": false
+          }
+        ],
+        "intervalOp": "and",
+        "extras": [],
+        "extraOp": "and",
+        "combine": "and"
+      }
     }
   ],
   "meta": {
     "createdAt": "2026-12-01T12:00:00.000Z",
     "updatedAt": "2026-12-01T12:00:00.000Z"
-  }
+  },
+  "categories": [
+    "自然",
+    "动物",
+    "文具"
+  ]
 }

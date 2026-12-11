@@ -66,35 +66,122 @@
       "id": "w1",
       "text": "MOON",
       "category": "自然",
-      "repeat": 1
+      "repeat": 1,
+      "condition": {
+        "basis": "n2",
+        "intervals": [
+          {
+            "kind": "interval",
+            "a": 5,
+            "b": 5,
+            "openA": false,
+            "openB": false
+          }
+        ],
+        "intervalOp": "and",
+        "extras": [],
+        "extraOp": "and",
+        "combine": "and"
+      }
     },
     {
       "id": "w2",
       "text": "ECHO",
       "category": "声音",
-      "repeat": 1
+      "repeat": 1,
+      "condition": {
+        "basis": "n2",
+        "intervals": [
+          {
+            "kind": "interval",
+            "a": 5,
+            "b": 5,
+            "openA": false,
+            "openB": false
+          }
+        ],
+        "intervalOp": "and",
+        "extras": [],
+        "extraOp": "and",
+        "combine": "and"
+      }
     },
     {
       "id": "w3",
       "text": "CODE",
       "category": "科技",
-      "repeat": 1
+      "repeat": 1,
+      "condition": {
+        "basis": "n2",
+        "intervals": [
+          {
+            "kind": "interval",
+            "a": 5,
+            "b": 5,
+            "openA": false,
+            "openB": false
+          }
+        ],
+        "intervalOp": "and",
+        "extras": [],
+        "extraOp": "and",
+        "combine": "and"
+      }
     },
     {
       "id": "w4",
       "text": "RING",
       "category": "物件",
-      "repeat": 1
+      "repeat": 1,
+      "condition": {
+        "basis": "n2",
+        "intervals": [
+          {
+            "kind": "interval",
+            "a": 5,
+            "b": 5,
+            "openA": false,
+            "openB": false
+          }
+        ],
+        "intervalOp": "and",
+        "extras": [],
+        "extraOp": "and",
+        "combine": "and"
+      }
     },
     {
       "id": "w5",
       "text": "ORBIT",
       "category": "天文",
-      "repeat": 1
+      "repeat": 1,
+      "condition": {
+        "basis": "n2",
+        "intervals": [
+          {
+            "kind": "interval",
+            "a": 5,
+            "b": 5,
+            "openA": false,
+            "openB": false
+          }
+        ],
+        "intervalOp": "and",
+        "extras": [],
+        "extraOp": "and",
+        "combine": "and"
+      }
     }
   ],
   "meta": {
     "createdAt": "2026-12-01T12:00:00.000Z",
     "updatedAt": "2026-12-01T12:00:00.000Z"
-  }
+  },
+  "categories": [
+    "天文",
+    "自然",
+    "声音",
+    "科技",
+    "物件"
+  ]
 }

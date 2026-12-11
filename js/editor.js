@@ -21,8 +21,8 @@
     baseCell: 56,
     undoStack: [],
     redoStack: [],
-    adjacency: null,
-    adjacencyKey: '',
+    adjacencyCache: new Map(),
+    collapsedCategories: new Set(),
     saveTimer: null,
     saveState: 'load',
     savedAt: '',
@@ -162,7 +162,7 @@
     els.redoBtn.addEventListener('click', redo);
     els.randomBtn.addEventListener('click', openRandomFill);
     els.sizeBtn.addEventListener('click', openSizeModal);
-    els.condBtn.addEventListener('click', openConditionModal);
+    els.condBtn.addEventListener('click', () => openConditionModal(state.selectedWordId));
     els.solveBtn.addEventListener('click', openSolveModal);
     els.ioBtn.addEventListener('click', openIOModal);
     els.addWordBtn.addEventListener('click', () => openWordModal(null));
@@ -249,19 +249,27 @@
       if ((validation.check.valid[w.id] || []).length >= w.repeat) completeWords++;
     });
     const wrapHtml = p.wrap ? ' <span class="chip gold" style="height:19px;font-size:10px">穿越</span>' : '';
+    const selected = p.words.find(w => w.id === state.selectedWordId) || null;
+    const selectedCond = selected ? C.wordCondition(p, selected) : null;
     els.statsStrip.innerHTML =
       '<span>棋盘 <strong>' + p.width + ' × ' + p.height + '</strong></span>' +
       '<span>已填 <strong>' + stats.filled + ' / ' + stats.cells + '</strong></span>' +
       '<span>标答 <strong>' + completeWords + ' / ' + p.words.length + ' 词</strong></span>' +
       (validation.invalid ? '<span style="color:var(--red)">失效 <strong style="color:var(--red)">' + validation.invalid + '</strong> 条</span>' : '') +
-      '<span class="mono" style="color:var(--accent-strong)">' + UI.escapeHtml(C.describeCondition(p.condition)) + '</span>' + wrapHtml;
+      '<span class="mono" style="color:var(--accent-strong)">' +
+        (selected ? UI.escapeHtml(selected.text + '：' + C.describeCondition(selectedCond)) : '每个单词独立条件') +
+      '</span>' + wrapHtml;
     els.boardSizeChip.textContent = p.width + ' × ' + p.height;
     els.boardFillChip.textContent = stats.filled + ' 格';
     els.boardWrapChip.hidden = !p.wrap;
-    els.condBtnText.textContent = C.describeCondition(p.condition) + (p.wrap ? ' · 穿越' : '');
-    els.footCond.textContent = p.wrap ? '判定：' + C.describeCondition(p.condition) + ' · 边界可穿越' : '判定：' + C.describeCondition(p.condition);
+    els.condBtnText.textContent = selected
+      ? selected.text + ' · ' + C.describeCondition(selectedCond) + (p.wrap ? ' · 穿越' : '')
+      : '先选单词';
+    els.condBtn.disabled = !selected;
+    els.footCond.textContent = '每个单词独立距离条件 · 选中单词后可修改';
+    const categoryCount = C.categoriesInOrder(p).length;
     els.wordsSub.textContent = p.words.length
-      ? p.words.length + ' 个单词 · 共需找出 ' + stats.required + ' 次' + (validation.invalid ? ' · ' + validation.invalid + ' 条标答失效' : '')
+      ? p.words.length + ' 个单词 · ' + categoryCount + ' 个分类 · 共需找出 ' + stats.required + ' 次' + (validation.invalid ? ' · ' + validation.invalid + ' 条标答失效' : '')
       : '还没有单词，先添加一个吧。';
   }
 
@@ -387,72 +395,117 @@
   function renderWords() {
     const p = state.puzzle;
     if (!p.words.length) {
-      els.wordGrid.innerHTML = '<div class="words-empty" style="grid-column:1/-1">' +
-        '<strong>还没有单词。</strong><br>点击右上角「添加单词」，写下要玩家寻找的目标。</div>' +
-        '<button class="add-word-card" type="button" data-act="add-word">' + UI.icon('plus', 17) + '添加单词</button>';
+      els.wordGrid.innerHTML = '<div class="word-groups">' +
+        '<div class="words-empty">' +
+          '<strong>还没有单词。</strong><br>点击右下角「添加单词」，写下要玩家寻找的目标。' +
+        '</div>' +
+        '<button class="add-word-card" type="button" data-act="add-word">' + UI.icon('plus', 17) + '添加单词</button>' +
+      '</div>';
       return;
     }
     const validation = C.validateSolutions(p, state.answer);
-    let html = '';
-    p.words.forEach(word => {
-      const paths = state.answer.solutions[word.id] || [];
-      let validCount = 0;
-      let invalidCount = 0;
-      const pathRows = paths.map((path, index) => {
-        const ok = C.validatePath({
-          letters: p.letters, W: p.width, H: p.height,
-          condition: p.condition, wrap: p.wrap, word: word.text, path
-        }).ok;
-        if (ok) validCount++; else invalidCount++;
-        return '<div class="solution-chip ' + (ok ? '' : 'invalid') + '">' +
-          '<span class="path-text" title="' + UI.escapeHtml(UI.pathLabel(path)) + '">' +
-            (index + 1) + '. ' + UI.escapeHtml(UI.pathLabel(path)) +
-          '</span>' +
-          '<button class="icon-btn" type="button" data-act="del-solution" data-word="' + UI.escapeHtml(word.id) + '" data-index="' + index + '" title="删除这条连线" aria-label="删除这条连线">' +
-            UI.icon('x', 13) +
-          '</button>' +
-        '</div>';
-      }).join('');
-      const complete = validCount >= word.repeat;
-      const pct = validCount ? Math.min(100, Math.round((validCount / word.repeat) * 100)) : 0;
-      const textStyle = pct > 0 ? ' style="background-image:linear-gradient(90deg, var(--green) ' + pct + '%, var(--ink) ' + pct + '%)"' : '';
-      const classes = ['word-card', 'selectable'];
-      if (word.id === state.selectedWordId) classes.push('selected');
-      if (complete) classes.push('complete');
-      if (state.mode === 'line' && state.lineWordId === word.id) classes.push('editing-word');
-      if (state.mode === 'smart' && state.smart.wordId === word.id) classes.push('editing-word');
-      const dots = word.repeat <= 8
-        ? Array.from({ length: word.repeat }, (_, i) => '<i class="' + (i < validCount ? 'on' : '') + '"></i>').join('')
+    const groups = C.groupWordsByCategory(p);
+    const categoryNames = groups.filter(g => g.name).map(g => g.name);
+    let html = '<div class="word-groups">';
+    groups.forEach(group => {
+      const collapsed = state.collapsedCategories.has(group.name);
+      const totalRequired = group.words.reduce((sum, w) => sum + w.repeat, 0);
+      const doneRequired = group.words.reduce((sum, w) => {
+        return sum + Math.min(w.repeat, (validation.valid[w.id] || []).length);
+      }, 0);
+      const pct = totalRequired ? Math.round((doneRequired / totalRequired) * 100) : 0;
+      const categoryIndex = group.name ? categoryNames.indexOf(group.name) : -1;
+      const canMoveCategory = !!group.name && categoryNames.length > 1;
+      const categoryActions = group.name
+        ? '<div class="word-group-actions">' +
+            '<button class="icon-btn sm" type="button" data-act="move-category-up" data-category="' + UI.escapeHtml(group.name) + '" title="分类上移" aria-label="分类上移"' + (canMoveCategory && categoryIndex > 0 ? '' : ' disabled') + '>↑</button>' +
+            '<button class="icon-btn sm" type="button" data-act="move-category-down" data-category="' + UI.escapeHtml(group.name) + '" title="分类下移" aria-label="分类下移"' + (canMoveCategory && categoryIndex < categoryNames.length - 1 ? '' : ' disabled') + '>↓</button>' +
+            '<button class="icon-btn sm" type="button" data-act="rename-category" data-category="' + UI.escapeHtml(group.name) + '" title="重命名分类" aria-label="重命名分类">' + UI.icon('edit', 13) + '</button>' +
+          '</div>'
         : '';
-      html += '<article class="' + classes.join(' ') + '" data-word="' + UI.escapeHtml(word.id) + '">' +
-        '<div class="word-card-main">' +
-          '<div style="min-width:0">' +
-            '<div class="' + (pct ? 'word-text' : 'word-text plain') + '"' + textStyle + '>' + UI.escapeHtml(word.text) + '</div>' +
-            '<div class="word-meta">' +
-              (word.category ? '<span class="chip">' + UI.escapeHtml(word.category) + '</span>' : '<span class="chip ghost">未分类</span>') +
-              (word.repeat > 1 ? '<span class="chip gold">×' + word.repeat + '</span>' : '') +
-              (invalidCount ? '<span class="chip red">' + invalidCount + ' 条失效</span>' : '') +
-            '</div>' +
+      const cards = group.words.map((word, index) => wordCardHtml(word, index, group.words, validation)).join('');
+      html += '<section class="word-group' + (collapsed ? ' collapsed' : '') + '" data-group="' + UI.escapeHtml(group.name) + '">' +
+        '<div class="word-group-head">' +
+          '<button class="word-group-toggle" type="button" data-act="toggle-category" data-category="' + UI.escapeHtml(group.name) + '" aria-expanded="' + String(!collapsed) + '">' +
+            '<span class="group-chevron">' + UI.icon('chevronDown', 14) + '</span>' +
+            '<span class="word-group-title">' + (group.name ? UI.escapeHtml(group.name) : '<span class="muted">未分类</span>') + '</span>' +
+            '<span class="chip ghost">' + group.words.length + ' 题</span>' +
+          '</button>' +
+          '<div class="word-group-progress" title="' + doneRequired + ' / ' + totalRequired + ' 次连线">' +
+            '<div class="word-group-bar"><i style="width:' + pct + '%"></i></div>' +
+            '<span class="mono">' + doneRequired + ' / ' + totalRequired + '</span>' +
           '</div>' +
-          '<div class="word-progress">' +
-            '<span class="word-fraction"><strong>' + Math.min(validCount, word.repeat) + '</strong> / ' + word.repeat + '</span>' +
-            (dots ? '<span class="progress-dots">' + dots + '</span>' : '') +
-            (complete ? '<span class="word-check">' + UI.icon('check', 15) + '</span>' : '') +
-          '</div>' +
+          categoryActions +
         '</div>' +
-        '<div class="word-actions">' +
-          '<button class="btn btn-soft" type="button" data-act="line" data-word="' + UI.escapeHtml(word.id) + '">' + UI.icon('edit', 14) + '连线</button>' +
-          '<button class="btn btn-ghost" type="button" data-act="smart" data-word="' + UI.escapeHtml(word.id) + '">' + UI.icon('sparkles', 14) + '智能填词</button>' +
-          '<button class="btn btn-ghost" type="button" data-act="edit-word" data-word="' + UI.escapeHtml(word.id) + '">' + UI.icon('list', 14) + '编辑</button>' +
-          '<button class="icon-btn danger" style="margin-left:auto" type="button" data-act="del-word" data-word="' + UI.escapeHtml(word.id) + '" title="删除单词" aria-label="删除单词">' + UI.icon('trash', 15) + '</button>' +
-        '</div>' +
-        '<div class="word-solutions">' +
-          (pathRows || '<span class="muted tiny">还没有标答连线</span>') +
-        '</div>' +
-      '</article>';
+        '<div class="word-grid"' + (collapsed ? ' hidden' : '') + '>' + cards + '</div>' +
+      '</section>';
     });
-    html += '<button class="add-word-card" type="button" data-act="add-word">' + UI.icon('plus', 17) + '添加单词</button>';
+    html += '<button class="add-word-card" type="button" data-act="add-word">' + UI.icon('plus', 17) + '添加单词</button>' +
+      '</div>';
     els.wordGrid.innerHTML = html;
+  }
+
+  function wordCardHtml(word, index, groupWords, validation) {
+    const p = state.puzzle;
+    const paths = state.answer.solutions[word.id] || [];
+    let validCount = 0;
+    let invalidCount = 0;
+    const condition = C.wordCondition(p, word);
+    const pathRows = paths.map((path, pathIndex) => {
+      const ok = C.validatePath({
+        letters: p.letters, W: p.width, H: p.height,
+        condition, wrap: p.wrap, word: word.text, path
+      }).ok;
+      if (ok) validCount++; else invalidCount++;
+      return '<div class="solution-chip ' + (ok ? '' : 'invalid') + '">' +
+        '<span class="path-text" title="' + UI.escapeHtml(UI.pathLabel(path)) + '">' +
+          (pathIndex + 1) + '. ' + UI.escapeHtml(UI.pathLabel(path)) +
+        '</span>' +
+        '<button class="icon-btn" type="button" data-act="del-solution" data-word="' + UI.escapeHtml(word.id) + '" data-index="' + pathIndex + '" title="删除这条连线" aria-label="删除这条连线">' +
+          UI.icon('x', 13) +
+        '</button>' +
+      '</div>';
+    }).join('');
+    const complete = validCount >= word.repeat;
+    const pct = validCount ? Math.min(100, Math.round((validCount / word.repeat) * 100)) : 0;
+    const textStyle = pct > 0 ? ' style="background-image:linear-gradient(90deg, var(--green) ' + pct + '%, var(--ink) ' + pct + '%)"' : '';
+    const classes = ['word-card', 'selectable'];
+    if (word.id === state.selectedWordId) classes.push('selected');
+    if (complete) classes.push('complete');
+    if (state.mode === 'line' && state.lineWordId === word.id) classes.push('editing-word');
+    if (state.mode === 'smart' && state.smart.wordId === word.id) classes.push('editing-word');
+    const dots = word.repeat <= 8
+      ? Array.from({ length: word.repeat }, (_, i) => '<i class="' + (i < validCount ? 'on' : '') + '"></i>').join('')
+      : '';
+    return '<article class="' + classes.join(' ') + '" data-word="' + UI.escapeHtml(word.id) + '">' +
+      '<div class="word-card-main">' +
+        '<div style="min-width:0">' +
+          '<div class="' + (pct ? 'word-text' : 'word-text plain') + '"' + textStyle + '>' + UI.escapeHtml(word.text) + '</div>' +
+          '<div class="word-meta">' +
+            '<span class="chip ghost cond-chip" title="此单词的距离条件：' + UI.escapeHtml(C.describeCondition(condition)) + '">' + UI.escapeHtml(C.describeCondition(condition)) + '</span>' +
+            (word.repeat > 1 ? '<span class="chip gold">×' + word.repeat + '</span>' : '') +
+            (invalidCount ? '<span class="chip red">' + invalidCount + ' 条失效</span>' : '') +
+          '</div>' +
+        '</div>' +
+        '<div class="word-progress">' +
+          '<span class="word-fraction"><strong>' + Math.min(validCount, word.repeat) + '</strong> / ' + word.repeat + '</span>' +
+          (dots ? '<span class="progress-dots">' + dots + '</span>' : '') +
+          (complete ? '<span class="word-check">' + UI.icon('check', 15) + '</span>' : '') +
+        '</div>' +
+      '</div>' +
+      '<div class="word-actions">' +
+        '<button class="btn btn-soft" type="button" data-act="line" data-word="' + UI.escapeHtml(word.id) + '">' + UI.icon('edit', 14) + '连线</button>' +
+        '<button class="btn btn-ghost" type="button" data-act="smart" data-word="' + UI.escapeHtml(word.id) + '">' + UI.icon('sparkles', 14) + '智能填词</button>' +
+        '<button class="btn btn-ghost" type="button" data-act="word-condition" data-word="' + UI.escapeHtml(word.id) + '">' + UI.icon('target', 14) + '条件</button>' +
+        '<button class="btn btn-ghost" type="button" data-act="edit-word" data-word="' + UI.escapeHtml(word.id) + '">' + UI.icon('list', 14) + '编辑</button>' +
+        '<button class="icon-btn sm" type="button" data-act="move-word-up" data-word="' + UI.escapeHtml(word.id) + '" title="题目上移" aria-label="题目上移"' + (index > 0 ? '' : ' disabled') + '>↑</button>' +
+        '<button class="icon-btn sm" type="button" data-act="move-word-down" data-word="' + UI.escapeHtml(word.id) + '" title="题目下移" aria-label="题目下移"' + (index < groupWords.length - 1 ? '' : ' disabled') + '>↓</button>' +
+        '<button class="icon-btn danger" style="margin-left:auto" type="button" data-act="del-word" data-word="' + UI.escapeHtml(word.id) + '" title="删除单词" aria-label="删除单词">' + UI.icon('trash', 15) + '</button>' +
+      '</div>' +
+      '<div class="word-solutions">' +
+        (pathRows || '<span class="muted tiny">还没有标答连线</span>') +
+      '</div>' +
+    '</article>';
   }
 
   function renderModeBanner() {
@@ -607,6 +660,7 @@
     renderSaveStatus();
     try {
       pruneOrphanSolutions();
+      syncCategories();
       state.puzzle.meta = state.puzzle.meta || {};
       const res = S.savePuzzle(state.puzzle);
       state.puzzle.meta = res.puzzle.meta;
@@ -630,6 +684,9 @@
     const ids = new Set(state.puzzle.words.map(w => w.id));
     Object.keys(state.answer.solutions || {}).forEach(id => {
       if (!ids.has(id)) delete state.answer.solutions[id];
+    });
+    Object.keys(state.answer.checks || {}).forEach(id => {
+      if (!ids.has(id)) delete state.answer.checks[id];
     });
   }
 
@@ -723,7 +780,7 @@
         if (!uses) return true;
         const ok = C.validatePath({
           letters: p.letters, W: p.width, H: p.height,
-          condition: p.condition, wrap: p.wrap, word: word.text, path
+          condition: C.wordCondition(p, word), wrap: p.wrap, word: word.text, path
         }).ok;
         if (!ok) removed++;
         return ok;
@@ -780,8 +837,8 @@
     if (state.linePath.length) {
       const [px, py] = state.linePath[state.linePath.length - 1];
       const m = C.stepMetrics({ x: px, y: py }, { x, y }, p.width, p.height, p.wrap);
-      if (!C.evalCondition(p.condition, m)) {
-        UI.toast('第 ' + state.linePath.length + ' 步距离为 ' + C.formatDistance(m.n2) + '，不符合条件。', 'error', 3600);
+      if (!C.evalCondition(C.wordCondition(p, word), m)) {
+        UI.toast('第 ' + state.linePath.length + ' 步距离为 ' + C.formatDistance(m.n2) + '，不符合「' + word.text + '」的条件。', 'error', 3600);
         shakeCell(x, y);
         return;
       }
@@ -811,7 +868,7 @@
     const path = state.linePath.slice();
     const check = C.validatePath({
       letters: p.letters, W: p.width, H: p.height,
-      condition: p.condition, wrap: p.wrap, word: word.text, path
+      condition: C.wordCondition(p, word), wrap: p.wrap, word: word.text, path
     });
     if (!check.ok) {
       UI.toast(check.errors[0].message, 'error', 4200);
@@ -877,8 +934,8 @@
     }
     const [px, py] = state.smart.cells[0];
     const m = C.stepMetrics({ x: px, y: py }, { x, y }, state.puzzle.width, state.puzzle.height, state.puzzle.wrap);
-    if (!C.evalCondition(state.puzzle.condition, m)) {
-      UI.toast('这两个格子的距离是 ' + C.formatDistance(m.n2) + '，不符合条件。', 'error', 3400);
+    if (!C.evalCondition(C.wordCondition(state.puzzle, word), m)) {
+      UI.toast('这两个格子的距离是 ' + C.formatDistance(m.n2) + '，不符合「' + word.text + '」的条件。', 'error', 3400);
       shakeCell(x, y);
       return;
     }
@@ -890,10 +947,11 @@
     try {
       const p = state.puzzle;
       const existing = state.answer.solutions[word.id] || [];
-      const adjacency = getAdjacency();
+      const condition = C.wordCondition(p, word);
+      const adjacency = getAdjacency(condition);
       const res = C.findPaths({
         letters: p.letters, W: p.width, H: p.height,
-        condition: p.condition, wrap: p.wrap, adjacency,
+        condition, wrap: p.wrap, adjacency,
         word: word.text, firstTwo: state.smart.cells,
         allowEmpty: true,
         excludePaths: existing,
@@ -923,7 +981,7 @@
       path.forEach(([cx, cy], index) => { filledLetters[cy * p.width + cx] = word.text[index]; });
       const check = C.validatePath({
         letters: filledLetters, W: p.width, H: p.height,
-        condition: p.condition, wrap: p.wrap, word: word.text, path
+        condition: C.wordCondition(p, word), wrap: p.wrap, word: word.text, path
       });
       if (!check.ok) {
         state.smart.busy = false;
@@ -981,12 +1039,20 @@
       event.stopPropagation();
       const act = actionBtn.dataset.act;
       const wordId = actionBtn.dataset.word;
+      const category = actionBtn.dataset.category;
       if (act === 'add-word') return openWordModal(null);
       if (act === 'line') return startLine(wordId);
       if (act === 'smart') return startSmart(wordId);
       if (act === 'edit-word') return openWordModal(wordId);
+      if (act === 'word-condition') return openConditionModal(wordId);
       if (act === 'del-word') return deleteWord(wordId);
       if (act === 'del-solution') return deleteSolution(wordId, Number(actionBtn.dataset.index));
+      if (act === 'toggle-category') return toggleCategory(category);
+      if (act === 'move-category-up') return moveCategory(category, -1);
+      if (act === 'move-category-down') return moveCategory(category, 1);
+      if (act === 'rename-category') return renameCategory(category);
+      if (act === 'move-word-up') return moveWord(wordId, -1);
+      if (act === 'move-word-down') return moveWord(wordId, 1);
       return;
     }
     const card = event.target.closest('.word-card');
@@ -996,7 +1062,116 @@
   function selectWord(wordId) {
     if (state.mode !== 'letter') cancelSpecialMode(true);
     state.selectedWordId = wordId;
+    const word = state.puzzle.words.find(w => w.id === wordId);
+    if (word) state.collapsedCategories.delete(C.categoryName(word));
     renderAll();
+  }
+
+  function syncCategories() {
+    const used = new Set(state.puzzle.words.map(w => C.categoryName(w)).filter(Boolean));
+    state.puzzle.categories = C.categoriesInOrder(state.puzzle).filter(name => used.has(name));
+    return state.puzzle.categories;
+  }
+
+  function toggleCategory(category) {
+    const name = String(category || '');
+    if (state.collapsedCategories.has(name)) state.collapsedCategories.delete(name);
+    else state.collapsedCategories.add(name);
+    renderWords();
+  }
+
+  function moveCategory(category, direction) {
+    const name = String(category || '');
+    const order = syncCategories().slice();
+    const index = order.indexOf(name);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= order.length) return;
+    pushUndo('调整分类顺序');
+    [order[index], order[target]] = [order[target], order[index]];
+    state.puzzle.categories = order;
+    renderStats();
+    renderWords();
+    scheduleSave();
+  }
+
+  function moveWord(wordId, direction) {
+    const word = state.puzzle.words.find(w => w.id === wordId);
+    if (!word) return;
+    const group = C.groupWordsByCategory(state.puzzle).find(g => g.words.some(w => w.id === wordId));
+    if (!group) return;
+    const localIndex = group.words.findIndex(w => w.id === wordId);
+    const neighbor = group.words[localIndex + direction];
+    if (!neighbor) return;
+    const all = state.puzzle.words;
+    const a = all.findIndex(w => w.id === word.id);
+    const b = all.findIndex(w => w.id === neighbor.id);
+    if (a < 0 || b < 0) return;
+    pushUndo('调整题目顺序');
+    [all[a], all[b]] = [all[b], all[a]];
+    state.selectedWordId = word.id;
+    renderStats();
+    renderWords();
+    scheduleSave();
+  }
+
+  function renameCategory(category) {
+    const oldName = String(category || '');
+    if (!oldName) return;
+    const body =
+      '<div class="field">' +
+        '<label for="categoryName">分类名称</label>' +
+        '<input class="input" id="categoryName" maxlength="24" autocomplete="off" value="' + UI.escapeHtml(oldName) + '">' +
+        '<div class="field-hint">这个分类下的所有单词会一起改名，题目顺序不变。</div>' +
+      '</div>' +
+      '<div class="callout callout-info">' + UI.icon('info', 17) +
+        '<span>分类名称会显示在试玩页的题目分组上。留空会取消分类。</span>' +
+      '</div>';
+    UI.openModal({
+      title: '重命名分类',
+      eyebrow: 'Category',
+      body,
+      actions: [
+        { label: '取消' },
+        {
+          label: '保存',
+          primary: true,
+          icon: 'check',
+          onClick: ctx => {
+            const nextName = String(ctx.body.querySelector('#categoryName').value || '').trim().slice(0, 24);
+            if (nextName === oldName) return true;
+            if (nextName && state.puzzle.words.some(w => w.id !== undefined && C.categoryName(w) === nextName && C.categoryName(w) !== oldName)) {
+              UI.toast('已经有同名分类了，请换一个名称。', 'error');
+              return false;
+            }
+            pushUndo('重命名分类');
+            const beforeOrder = C.categoriesInOrder(state.puzzle);
+            const beforeIndex = beforeOrder.indexOf(oldName);
+            state.puzzle.words.forEach(w => {
+              if (C.categoryName(w) === oldName) w.category = nextName;
+            });
+            const order = beforeOrder.filter(name => name !== oldName && name !== nextName);
+            if (nextName) {
+              const at = beforeIndex < 0 ? order.length : Math.min(beforeIndex, order.length);
+              order.splice(at, 0, nextName);
+            }
+            const used = new Set(state.puzzle.words.map(w => C.categoryName(w)).filter(Boolean));
+            state.puzzle.categories = order.filter(name => used.has(name));
+            if (state.collapsedCategories.has(oldName)) {
+              state.collapsedCategories.delete(oldName);
+              if (nextName) state.collapsedCategories.add(nextName);
+            }
+            renderAll();
+            scheduleSave();
+            UI.toast(nextName ? '分类已重命名为「' + nextName + '」。' : '已取消这个分类。', 'success', 2200);
+            return true;
+          }
+        }
+      ],
+      onMount: ctx => {
+        const input = ctx.body.querySelector('#categoryName');
+        if (input) setTimeout(() => { input.focus(); input.select(); }, 60);
+      }
+    });
   }
 
   async function deleteSolution(wordId, index) {
@@ -1028,6 +1203,8 @@
     pushUndo('删除单词 ' + word.text);
     state.puzzle.words = state.puzzle.words.filter(w => w.id !== wordId);
     delete state.answer.solutions[wordId];
+    if (state.answer.checks) delete state.answer.checks[wordId];
+    syncCategories();
     if (state.selectedWordId === wordId) {
       state.selectedWordId = state.puzzle.words[0] ? state.puzzle.words[0].id : null;
     }
@@ -1039,6 +1216,11 @@
   function openWordModal(wordId) {
     const editing = wordId ? state.puzzle.words.find(w => w.id === wordId) : null;
     if (wordId && !editing) return;
+    const selected = state.puzzle.words.find(w => w.id === state.selectedWordId) || null;
+    const templateWord = editing || selected || state.puzzle.words[0] || null;
+    const defaultCategory = editing
+      ? editing.category
+      : (selected ? selected.category : (C.categoriesInOrder(state.puzzle)[0] || ''));
     const body =
       '<div class="field">' +
         '<label for="wordText">单词</label>' +
@@ -1048,7 +1230,7 @@
       '<div class="input-row">' +
         '<div class="field" style="flex:1.4">' +
           '<label for="wordCategory">分类（玩家可见）</label>' +
-          '<input class="input" id="wordCategory" maxlength="24" autocomplete="off" placeholder="例如 动物 / 自然" value="' + UI.escapeHtml(editing ? editing.category : '') + '">' +
+          '<input class="input" id="wordCategory" maxlength="24" autocomplete="off" placeholder="例如 动物 / 自然" value="' + UI.escapeHtml(defaultCategory || '') + '">' +
         '</div>' +
         '<div class="field" style="flex:.7">' +
           '<label for="wordRepeat">出现次数 m</label>' +
@@ -1056,7 +1238,13 @@
         '</div>' +
       '</div>' +
       '<div class="callout callout-info">' + UI.icon('info', 17) +
-        '<span>出现次数 m 表示玩家必须找到 m 条<strong>不同</strong>的连线才算完成这个单词。分类会显示在试玩页的题目列表中。</span>' +
+        '<span>出现次数 m 表示玩家必须找到 m 条<strong>不同</strong>的连线才算完成这个单词。分类会用于题目分组和进度条。</span>' +
+      '</div>' +
+      '<div class="callout callout-tip">' + UI.icon('target', 17) +
+        '<span>' + (editing
+          ? '这个单词的距离条件是 <strong class="mono">' + UI.escapeHtml(C.describeCondition(C.wordCondition(state.puzzle, editing))) + '</strong>，可在题目卡上单独修改。'
+          : '新单词会复制 <strong>' + UI.escapeHtml(templateWord ? templateWord.text : '默认') + '</strong> 的距离条件：<strong class="mono">' + UI.escapeHtml(C.describeCondition(templateWord ? C.wordCondition(state.puzzle, templateWord) : state.puzzle.condition)) + '</strong>。') +
+        '</span>' +
       '</div>';
 
     UI.openModal({
@@ -1105,14 +1293,18 @@
               else if (paths.length > repeat) {
                 state.answer.solutions[wordId] = paths.slice(0, repeat);
               }
+              syncCategories();
               renderAll();
               scheduleSave();
               UI.toast('已更新单词「' + text + '」。', 'success', 2200);
             } else {
               pushUndo('添加单词 ' + text);
-              const word = { id: C.newId('w'), text, category, repeat };
+              const condition = C.deepClone(templateWord ? C.wordCondition(state.puzzle, templateWord) : state.puzzle.condition);
+              const word = { id: C.newId('w'), text, category, repeat, condition };
               state.puzzle.words.push(word);
               state.selectedWordId = word.id;
+              state.collapsedCategories.delete(category);
+              syncCategories();
               renderAll();
               scheduleSave();
               UI.toast('已添加「' + text + '」，可以点「连线」录入标答。', 'success', 2800);
@@ -1195,7 +1387,7 @@
               const before = (state.answer.solutions[wordId] || []).length;
               state.answer.solutions[wordId] = (state.answer.solutions[wordId] || []).filter(path => C.validatePath({
                 letters: p.letters, W: p.width, H: p.height,
-                condition: p.condition, wrap: p.wrap, word: word.text, path
+                condition: C.wordCondition(p, word), wrap: p.wrap, word: word.text, path
               }).ok);
               removed += before - state.answer.solutions[wordId].length;
               if (!state.answer.solutions[wordId].length) delete state.answer.solutions[wordId];
@@ -1340,32 +1532,42 @@
    * 条件编辑器
    * ------------------------------------------------------------------ */
 
-  function openConditionModal() {
-    // 必须深拷贝：normalizeCondition 对已归一化对象会原样返回，
-    // 直接编辑 draft 会在“取消”时也悄悄改掉当前关卡。
-    let draft = C.deepClone(C.normalizeCondition(state.puzzle.condition));
-    let wrapDraft = state.puzzle.wrap;
-    let checkExpr = state.answer.check || '';
+  function openConditionModal(wordId) {
     const p = state.puzzle;
+    const word = p.words.find(w => w.id === wordId) || p.words.find(w => w.id === state.selectedWordId);
+    if (!word) {
+      UI.toast('请先添加并选择一个单词，再设置它自己的距离条件。', 'warn');
+      return;
+    }
+    state.selectedWordId = word.id;
+    // 必须深拷贝：normalizeCondition 对已归一化对象会原样返回，
+    // 直接编辑 draft 会在“取消”时也悄悄改掉当前单词。
+    let draft = C.deepClone(C.wordCondition(p, word));
+    let wrapDraft = p.wrap;
+    let checkExpr = C.answerCheck(state.answer, word.id);
+    const originalCondition = C.normalizeCondition(draft);
 
     const body =
+      '<div class="callout callout-info" style="margin:0 0 14px">' + UI.icon('info', 17) +
+        '<span>这里只设置 <strong class="mono">' + UI.escapeHtml(word.text) + '</strong> 的距离条件；其它单词的条件互不影响。</span>' +
+      '</div>' +
       '<div class="cond-section">' +
         '<h3><span class="num">1</span>距离基准与边界</h3>' +
         '<div class="desc">区间和公式都会按这个基准计算。选择 n² 时可以直接写 5、8 这类整数。</div>' +
         '<div class="callout callout-tip" style="margin:0 0 12px">' + UI.icon('info', 17) +
-          '<span>所有单词都必须是<strong>直线连法</strong>，不能转弯；这里设置的是每一步距离要满足的条件。</span>' +
+          '<span>「' + UI.escapeHtml(word.text) + '」必须是<strong>直线连法</strong>，不能转弯；这里设置的是它每一步距离要满足的条件。</span>' +
         '</div>' +
         '<div class="btn-row" style="justify-content:space-between">' +
           '<div class="btn-group" id="basisGroup">' +
             '<button class="btn" type="button" data-basis="n" aria-pressed="' + (draft.basis === 'n') + '">距离 n</button>' +
             '<button class="btn" type="button" data-basis="n2" aria-pressed="' + (draft.basis === 'n2') + '">距离平方 n²</button>' +
           '</div>' +
-          '<label class="check"><input type="checkbox" id="wrapToggle" ' + (wrapDraft ? 'checked' : '') + '><span>允许穿越边界 <small>取绝对值最小的等价位移</small></span></label>' +
+          '<label class="check"><input type="checkbox" id="wrapToggle" ' + (wrapDraft ? 'checked' : '') + '><span>允许穿越边界 <small>整关共用，取绝对值最小的等价位移</small></span></label>' +
         '</div>' +
       '</div>' +
       '<div class="cond-section">' +
         '<h3><span class="num">2</span>距离区间</h3>' +
-        '<div class="desc">支持闭/开区间与单边区间；同一个单词的每一步都必须满足整体条件。</div>' +
+        '<div class="desc">支持闭/开区间与单边区间；「' + UI.escapeHtml(word.text) + '」的每一步都必须满足这里的整体条件。</div>' +
         '<div class="template-row">' +
           '<button class="template-btn" type="button" data-template="n1">n = 1</button>' +
           '<button class="template-btn" type="button" data-template="n2_5">n² = 5</button>' +
@@ -1411,7 +1613,7 @@
       '</div>' +
       '<div class="cond-section">' +
         '<h3><span class="num">5</span>内部校验公式（玩家不可见）</h3>' +
-        '<div class="desc">可选。写一个与判定条件等价的公式，例如 <span class="mono">dx*dx + dy*dy == 5</span>；系统会在所有可能位移上逐一比对，帮助检查 n 的计算是否正确。试玩页不会显示这里的内容。</div>' +
+        '<div class="desc">可选。写一个与「' + UI.escapeHtml(word.text) + '」条件等价的公式，例如 <span class="mono">dx*dx + dy*dy == 5</span>；系统会在所有可能位移上逐一比对，帮助检查 n 的计算是否正确。试玩页不会显示这里的内容。</div>' +
         '<input class="input formula-input" id="checkExpr" value="' + UI.escapeHtml(checkExpr) + '" placeholder="例如 dx*dx + dy*dy == 5" spellcheck="false">' +
         '<div class="btn-row" style="margin-top:8px">' +
           '<button class="btn btn-ghost btn-sm" type="button" data-cact="check-equiv">' + UI.icon('target', 15) + '校验等价性</button>' +
@@ -1421,8 +1623,8 @@
 
     let previewTimer = null;
     const modal = UI.openModal({
-      title: '判定条件',
-      eyebrow: 'Advanced rules',
+      title: '判定条件 · ' + word.text,
+      eyebrow: word.text + ' 的距离规则',
       className: 'modal-wide',
       body,
       actions: [
@@ -1642,7 +1844,7 @@
           const result = C.checkEquivalence({
             width: p.width, height: p.height, wrap: wrapDraft,
             condition: C.normalizeCondition(draft)
-          }, checkExpr);
+          }, checkExpr, C.normalizeCondition(draft));
           const host = bodyEl.querySelector('#equivResult');
           if (result.ok) {
             host.innerHTML = '<div class="check-result ok">' + UI.escapeHtml(result.message) + '</div>';
@@ -1706,13 +1908,15 @@
         }
       }
       const conditionChanged = state.puzzle.wrap !== wrapDraft ||
-        JSON.stringify(C.normalizeCondition(state.puzzle.condition)) !== JSON.stringify(normalized) ||
-        (state.answer.check || '') !== checkExpr.trim();
+        JSON.stringify(originalCondition) !== JSON.stringify(normalized) ||
+        C.answerCheck(state.answer, word.id) !== checkExpr.trim();
       if (conditionChanged) {
-        pushUndo('修改判定条件');
-        state.puzzle.condition = normalized;
+        pushUndo('修改「' + word.text + '」的条件');
+        word.condition = normalized;
         state.puzzle.wrap = wrapDraft;
-        state.answer.check = checkExpr.trim();
+        if (!state.answer.checks) state.answer.checks = {};
+        if (checkExpr.trim()) state.answer.checks[word.id] = checkExpr.trim();
+        else delete state.answer.checks[word.id];
         state.mode = 'letter';
         state.linePath = [];
         state.lineWordId = null;
@@ -1723,8 +1927,8 @@
         const invalid = countInvalidSolutions();
         requestAnimationFrame(fitBoard);
         UI.toast(invalid
-          ? '条件已更新；有 ' + invalid + ' 条旧标答不再符合条件，已保留待处理。'
-          : '判定条件已更新。', invalid ? 'warn' : 'success', 4200);
+          ? '「' + word.text + '」的条件已更新；有 ' + invalid + ' 条旧标答不再符合条件，已保留待处理。'
+          : '「' + word.text + '」的判定条件已更新。', invalid ? 'warn' : 'success', 4200);
       }
       return true;
     }
@@ -1741,10 +1945,26 @@
   function openSolveModal() {
     const p = state.puzzle;
     let solveData = null;
+    const checkRows = p.words.map(w => {
+      const expr = C.answerCheck(state.answer, w.id);
+      return '<div class="equiv-word">' +
+        '<div class="equiv-word-head">' +
+          '<span class="mono" style="color:var(--ink);font-weight:700">' + UI.escapeHtml(w.text) + '</span>' +
+          '<span class="chip ghost">' + UI.escapeHtml(C.describeCondition(C.wordCondition(p, w))) + '</span>' +
+          '<button class="btn btn-ghost btn-sm" type="button" data-equiv-word="' + UI.escapeHtml(w.id) + '"' + (expr ? '' : ' disabled') + '>' +
+            UI.icon('target', 14) + '校验' +
+          '</button>' +
+        '</div>' +
+        '<div class="muted tiny mono" style="margin:3px 0 0">' + (expr ? UI.escapeHtml(expr) : '未填写校验公式') + '</div>' +
+        '<div data-equiv-out="' + UI.escapeHtml(w.id) + '"></div>' +
+      '</div>';
+    }).join('') || '<div class="muted small">还没有单词。</div>';
     const body =
-      '<div class="summary-box"><span class="label">当前条件</span>' +
-        UI.escapeHtml(C.describeCondition(p.condition)) + (p.wrap ? ' · 可穿越边界' : '') +
-        ' · 只枚举直线连法' +
+      '<div class="summary-box"><span class="label">距离条件</span>' +
+        '每个单词独立设置 · 只枚举直线连法' + (p.wrap ? ' · 可穿越边界' : '') +
+      '</div>' +
+      '<div class="btn-row" style="gap:5px;margin-top:8px">' +
+        p.words.map(w => '<span class="chip ghost">' + UI.escapeHtml(w.text) + ' · ' + UI.escapeHtml(C.describeCondition(C.wordCondition(p, w))) + '</span>').join('') +
       '</div>' +
       '<div class="btn-row" style="margin:12px 0">' +
         '<button class="btn btn-primary btn-sm" type="button" data-solve-act="run">' + UI.icon('refresh', 15) + '重新求解</button>' +
@@ -1757,13 +1977,10 @@
       '<div id="solutionCheck"></div>' +
       '<hr class="divider">' +
       '<h3 style="font-size:14px;margin-bottom:4px">内部等价校验</h3>' +
-      '<div class="muted small" style="margin-bottom:8px">' +
-        (state.answer.check ? '当前公式：<span class="mono">' + UI.escapeHtml(state.answer.check) + '</span>' : '当前没有填写校验公式。可在「判定条件」中补充一个等价整数关系。') +
+      '<div class="muted small" style="margin-bottom:8px">每个单词可以有一条独立的校验公式，只保存在答案文件中。' +
+        (state.answer.check ? ' 旧版通用公式：<span class="mono">' + UI.escapeHtml(state.answer.check) + '</span>' : '') +
       '</div>' +
-      '<div class="btn-row" style="margin-bottom:8px">' +
-        '<button class="btn btn-ghost btn-sm" type="button" data-equiv' + (state.answer.check ? '' : ' disabled') + '>' + UI.icon('target', 15) + '运行等价校验</button>' +
-      '</div>' +
-      '<div id="equivResult"></div>';
+      '<div class="equiv-list">' + checkRows + '</div>';
 
     const modal = UI.openModal({
       title: '求解 / 校验',
@@ -1834,10 +2051,14 @@
             modal.close();
             return;
           }
-          const equiv = event.target.closest('[data-equiv]');
+          const equiv = event.target.closest('[data-equiv-word]');
           if (equiv) {
-            const result = C.checkEquivalence(p, state.answer.check);
-            const host = bodyEl.querySelector('#equivResult');
+            const word = p.words.find(w => w.id === equiv.dataset.equivWord);
+            if (!word) return;
+            const expr = C.answerCheck(state.answer, word.id);
+            const result = C.checkEquivalence(p, expr, C.wordCondition(p, word));
+            const host = bodyEl.querySelector('[data-equiv-out="' + word.id + '"]');
+            if (!host) return;
             if (result.ok) {
               host.innerHTML = '<div class="check-result ok">' + UI.escapeHtml(result.message) + '</div>';
             } else if (result.error) {
@@ -1864,6 +2085,7 @@
         const complete = valid >= w.repeat;
         return '<div class="solve-path" style="padding:6px 0;border-bottom:1px dashed var(--line)">' +
           '<strong class="mono" style="color:var(--ink)">' + UI.escapeHtml(w.text) + '</strong>' +
+          '<span class="chip ghost" style="height:20px;font-size:10px">' + UI.escapeHtml(C.describeCondition(C.wordCondition(p, w))) + '</span>' +
           '<span class="chip ' + (complete ? 'green' : 'gold') + '" style="height:20px;font-size:10px">' +
             (complete ? '完成' : '缺少') + ' ' + Math.min(valid, w.repeat) + '/' + w.repeat +
           '</span>' +
@@ -1884,14 +2106,15 @@
       if (runBtn) runBtn.disabled = true;
       if (autoBtn) autoBtn.disabled = true;
       await new Promise(resolve => setTimeout(resolve, 30));
-      const adjacency = getAdjacency();
       const validation = C.validateSolutions(p, state.answer);
       const results = [];
       for (const word of p.words) {
         const stored = state.answer.solutions[word.id] || [];
+        const condition = C.wordCondition(p, word);
+        const adjacency = getAdjacency(condition);
         const res = C.findPaths({
           letters: p.letters, W: p.width, H: p.height,
-          condition: p.condition, wrap: p.wrap, adjacency,
+          condition, wrap: p.wrap, adjacency,
           word: word.text,
           excludePaths: stored,
           limit: 24, maxNodes: 130000, timeMs: 320
@@ -1920,6 +2143,7 @@
         return '<div class="solve-word">' +
           '<div class="solve-word-head">' +
             '<span class="word">' + UI.escapeHtml(item.word.text) + '</span>' +
+            '<span class="chip ghost">' + UI.escapeHtml(C.describeCondition(C.wordCondition(p, item.word))) + '</span>' +
             '<span class="chip ' + (complete ? 'green' : 'ghost') + '">标答 ' + storedValid + '/' + item.word.repeat + '</span>' +
             (item.invalidCount ? '<span class="chip red">' + item.invalidCount + ' 失效</span>' : '') +
             '<span class="meta">' +
@@ -2087,18 +2311,18 @@
    * ------------------------------------------------------------------ */
 
   function invalidateAdjacency() {
-    state.adjacency = null;
-    state.adjacencyKey = '';
+    if (state.adjacencyCache) state.adjacencyCache.clear();
   }
 
-  function getAdjacency() {
+  function getAdjacency(condition) {
     const p = state.puzzle;
-    const key = p.width + 'x' + p.height + ':' + (p.wrap ? 1 : 0) + ':' + JSON.stringify(C.normalizeCondition(p.condition));
-    if (!state.adjacency || state.adjacencyKey !== key) {
-      state.adjacency = C.buildAdjacency(p.letters, p.width, p.height, p.condition, p.wrap);
-      state.adjacencyKey = key;
+    const cond = C.normalizeCondition(condition || p.condition);
+    const key = p.width + 'x' + p.height + ':' + (p.wrap ? 1 : 0) + ':' + JSON.stringify(cond);
+    if (!state.adjacencyCache) state.adjacencyCache = new Map();
+    if (!state.adjacencyCache.has(key)) {
+      state.adjacencyCache.set(key, C.buildAdjacency(p.letters, p.width, p.height, cond, p.wrap));
     }
-    return state.adjacency;
+    return state.adjacencyCache.get(key);
   }
 
   function countInvalidSolutions() {
