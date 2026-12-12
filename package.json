@@ -1,0 +1,13 @@
+{
+  "name": "word-gunmu",
+  "version": "2.0.0",
+  "private": true,
+  "description": "字格 Word Gunmu：单词连线谜题编辑器、试玩与社区题库",
+  "scripts": {
+    "test": "node tests/core.test.js && node tests/community.test.js",
+    "sync-core": "cp js/core.js cloud-functions/_lib/core.cjs"
+  },
+  "dependencies": {
+    "@edgeone/pages-blob": "0.0.21"
+  }
+}

@@ -46,6 +46,8 @@
     state.answer = answer;
     state.selectedWordId = puzzle.words.length ? puzzle.words[0].id : null;
     state.saveState = 'load';
+    const publishLink = document.getElementById('publishLink');
+    if (publishLink) publishLink.href = 'upload.html?local=' + encodeURIComponent(puzzle.id);
 
     cacheEls();
     buildAlphabet();
@@ -77,6 +79,8 @@
     if (save) save.style.display = 'none';
     const play = document.getElementById('playLink');
     if (play) play.style.display = 'none';
+    const publish = document.getElementById('publishLink');
+    if (publish) publish.style.display = 'none';
   }
 
   function cacheEls() {

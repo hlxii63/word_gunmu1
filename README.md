@@ -2,8 +2,9 @@
 
 一个纯静态的**单词连线谜题**编辑器与试玩页。玩家在字母棋盘上依次点击，连出一条**直线单词**；每一步的距离 `n` 还必须满足作者设定的数学条件。
 
-> 仓库：<https://gitee.com/hlxii63/word_gunmu>  
-> 当前为第一轮：编辑器 + 试玩 + 本地关卡库。社区功能将在第二轮加入。
+> 仓库：<https://gitee.com/hlxii63/word_gunmu>
+> 在线：<https://word-gunmu.edgeone.run>
+> 当前为第二轮：本地编辑器 / 试玩 / 本地关卡库，另加 EdgeOne 社区账号、审核、上传、全站共享进度和作者标答对照。
 
 ## 已实现
 
@@ -28,24 +29,45 @@
   - 单词需要找 `m` 次时必须找齐 `m` 条不同连线
   - 本地保存进度与计时；刷新可恢复
   - 通关结算，提供“返回编辑器”
-- **不读取答案**
+- **不读取答案（本机模式）**
   - 试玩页只加载题目文件；验证完全按数学规则实时计算
   - 题目 JSON 不含标答，也不含内部校验公式
+- **社区（第二轮）**
+  - 注册 / 登录 / 退出；新账号进入开发者审核名单，通过后才能上传和保存进度
+  - 第一个开发者账号 `hlxii63` 由服务端初始化，不走“第一个注册的人自动成为开发者”
+  - 社区题库、标题/作者/单词搜索、排序、分页
+  - 每关显示创建时间、首次完成时间、存活时长、全站完成度和分类完成率
+  - 全站共享进度：所有访客都能在社区页和试玩页看到；注册玩家通关会计入统计
+  - 作者上传题目 + 答案；答案只进服务端 Blob，接口不返回，开发者后台也看不到别人的标答
+  - 作者删除自己的关卡；开发者可下架 / 恢复 / 删除任意关卡
+  - 作者试玩时可打开「标答对照」：虚线画出全部标答，与当前进度对比；点击小题查看对应答案线
+  - 开发者后台：注册申请、通过 / 拒绝、限制 / 解除、角色调整、关卡管理、审计日志
 
 ## 快速开始
 
-### 在线访问
+### 在线访问与 EdgeOne
 
-> **Gitee Pages 已经停止服务**（2024 年起关闭），所以仓库的「服务」菜单里找不到 Pages 入口，这不是设置问题。Gitee 仓库仍然可以用来存放代码和版本管理。
+当前项目已接入腾讯云 EdgeOne Makers，仓库 `master` 分支由 Gitee 集成自动构建部署。
 
-静态站点可以部署到：
+> **重要：** `word-gunmu.edgeone.run` 是平台默认域名。中国大陆网络访问默认域名只提供 **3 小时限时预览链接**，直接打开会返回 `401 eo_time missing`；这不是项目坏了。要长期使用，需要绑定一个已完成备案的自定义域名（全球可用区 / 中国大陆可用区），或者把加速区域选为“全球可用区（不含中国大陆）”。详见 [docs/deployment.md](docs/deployment.md)。
 
-- **腾讯云 EdgeOne Pages Drop**：<https://pages.edgeone.ai/zh/drop>，免费、国内访问较好，支持拖入文件夹或导入 Git 仓库。
-- **Netlify Drop**：<https://app.netlify.com/drop>，拖入站点文件夹即可。
-- **Cloudflare Pages / GitHub Pages**：适合已有对应账号的情况。
-- 自有服务器 / 局域网静态服务器。
+仓库根目录现在包含：
 
-部署时把仓库根目录（`index.html` 所在目录）作为站点根目录即可，不需要构建步骤。若使用需要 Git 的平台，可以把 Gitee 仓库镜像到 GitHub/GitLab，或直接上传静态文件夹。更详细的步骤见 [docs/deployment.md](docs/deployment.md)。
+- 静态页面（`index.html`、`editor.html`、`play.html`、`community.html` 等）
+- `cloud-functions/api/[[default]].js`：社区 API
+- `cloud-functions/_lib/`：校验、账号、Blob 数据访问
+- `edgeone.json`：安装依赖、函数时长
+- `package.json`：`@edgeone/pages-blob` 依赖
+
+部署到 EdgeOne 时，需要在项目环境变量里配置：
+
+| 变量 | 说明 |
+| --- | --- |
+| `SEED_ADMIN_PASSWORD` | 首次启动时创建开发者 `hlxii63` 的密码；只存在服务端环境变量里，不写进仓库 |
+
+首次请求任何一个 `/api/*` 接口时会自动创建 `hlxii63`（角色 `developer`，状态 `active`），之后改密码需要通过开发者后台或重新初始化。修改环境变量后必须重新部署才会生效。
+
+其他可选托管：Netlify Drop、Cloudflare Pages、GitHub Pages、自有服务器。纯静态页面不需要构建；但社区账号、上传、共享进度和标答对照依赖 EdgeOne Cloud Functions + Blob，换到纯静态托管会退化为本机模式。
 
 ### 本地运行
 
@@ -188,39 +210,60 @@ n = √(Δx² + Δy²)
 ## 目录
 
 ```
-index.html            关卡库 / 首页
-editor.html           编辑器
-play.html             试玩页
-css/app.css           全站样式
-js/core.js            几何、条件表达式、直线判定、求解器（Node 也可用）
-js/store.js           localStorage 关卡库
-js/ui.js              弹窗 / 提示 / 文件 / 图标
-js/rules.js           规则与按钮图例
-js/index.js           首页逻辑
-js/editor.js          编辑器逻辑
-js/play.js            试玩逻辑
-js/demo-data.js       示例关卡（仅首页加载；含答案，试玩页不加载）
-data/                 示例题目 / 答案 JSON
-docs/                 部署与第二轮社区方案
-tests/core.test.js    核心逻辑测试
+index.html                 本机关卡库 / 首页
+editor.html                编辑器
+play.html                  试玩页（本机 / 社区共用）
+community.html             社区题库
+account.html               登录 / 注册 / 审核状态
+upload.html                上传社区关卡
+admin.html                 开发者后台
+player.html                玩家主页
+css/app.css                全站样式
+js/core.js                 几何、条件表达式、直线判定、求解器（Node 也可用）
+js/store.js                localStorage 关卡库
+js/ui.js                   弹窗 / 提示 / 文件 / 图标
+js/api.js                  社区 API 客户端
+js/rules.js                规则与按钮图例
+js/index.js                首页逻辑
+js/editor.js               编辑器逻辑
+js/play.js                 试玩逻辑（含社区模式与作者标答）
+js/community.js            社区题库逻辑
+js/account.js              账号逻辑
+js/upload.js               上传逻辑
+js/admin.js                开发者后台
+js/player.js               玩家主页
+js/demo-data.js            示例关卡（仅首页加载；含答案，试玩页不加载）
+data/                      示例题目 / 答案 JSON
+cloud-functions/           EdgeOne 社区 API + 服务端校验
+docs/                      部署与社区实现说明
+tests/core.test.js         核心逻辑测试
+tests/community.test.js    社区 API 集成测试（内存 Blob）
 ```
 
 ## 测试
 
 ```bash
-node tests/core.test.js
+npm test
+# 等价于 node tests/core.test.js && node tests/community.test.js
 ```
 
-测试覆盖距离与穿越、公式优先级、区间逻辑、直线判定、求解器、示例题的题目/答案分离、每词独立条件、分类顺序和旧版答案回退。
+核心测试覆盖距离与穿越、公式优先级、区间逻辑、直线判定、求解器、示例题的题目/答案分离、每词独立条件、分类顺序和旧版答案回退。社区测试使用内存 Blob，覆盖初始化账号、注册待审核、通过审核、上传校验、答案不泄漏、玩家进度、非作者读标答被拒绝、删除关卡。
 
 ## 已知限制
 
-- 纯前端静态站点，数据保存在当前浏览器的 localStorage；换浏览器 / 清理数据会丢失，请用 JSON 导出备份。
-- “关卡库”与进度不跨设备同步。
+- 本机关卡库仍保存在当前浏览器的 localStorage；换浏览器 / 清理数据会丢失，请用 JSON 导出备份。
+- 社区数据使用 EdgeOne Blob 持久化。它适合当前小规模社区；没有数据库事务和唯一索引，极高并发注册 / 同时通关时统计可能出现少量偏差。用户量上来后应迁移到 EdgeOne PostgreSQL 或独立数据库。
+- 社区默认域名在中国大陆只提供 3 小时预览链接；长期访问需要自有备案域名，详见部署文档。
+- 暂未实现：邮箱验证、找回密码、评论、点赞、举报、协作房间、关卡更新版本。
+- 开发者后台不能查看别人的标答；这是有意的权限边界。
 - 求解器对超大棋盘和长单词做了节点 / 时间上限；极端情况下会提示“搜索已达上限”。
-- 静态托管不再使用 Gitee Pages（已停服）；可部署到 EdgeOne Pages Drop、Netlify、Cloudflare Pages 等。
-- 第二轮社区需要登录、审核、共享进度与服务端存储，不能只靠静态页面完成；会在此数据格式基础上扩展。
+- Gitee Pages 已停服；静态托管可继续使用 EdgeOne、Netlify、Cloudflare Pages 等。
 
-## 下一轮（社区）
+## 社区实现说明
 
-完整方案见 [docs/community-plan.md](docs/community-plan.md)：账号登录与开发者审核、上传关卡（服务端校验完整答案但不公开答案）、社区关卡列表与贡献词数、共享完成进度、玩家/关卡搜索、仅开发者可用的权限管理。
+- 页面：`community.html` 社区题库、`account.html` 登录注册、`upload.html` 上传、`admin.html` 开发者后台、`player.html` 玩家主页。
+- API：`cloud-functions/api/[[default]].js`，路由见 [docs/community.md](docs/community.md)。
+- 数据：EdgeOne Blob，题目与答案分 key 保存；公开接口只返回题目，答案接口仅作者本人可用。
+- 权限：游客可浏览 / 试玩；注册后 `pending`；开发者通过后 `active`；被限制为 `restricted`；开发者拥有审核与管理权限。
+- 共享进度：`progress/<levelId>/<userId>` 保存个人已找到的线；`stats/<levelId>` 保存全站聚合，社区页和试玩页都显示。
+- 标答对照：作者在试玩页点「标答」载入自己的答案；金色虚线为未找到，绿色虚线为已在当前进度中；点小题查看该词的全部答案线。

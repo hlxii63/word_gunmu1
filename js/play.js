@@ -5,6 +5,7 @@
   const C = window.WGCore;
   const S = window.WGStore;
   const UI = window.WGUI;
+  const API = window.WGAPI;
 
   const state = {
     puzzle: null,
@@ -24,14 +25,30 @@
     zoom: 1,
     baseCell: 56,
     focusCell: null,
-    collapsedCategories: new Set()
+    collapsedCategories: new Set(),
+    community: null,
+    me: null,
+    stats: null,
+    answers: null,
+    answerVisible: false,
+    answerWordId: null,
+    verifying: false
   };
 
   let els = {};
 
   document.addEventListener('DOMContentLoaded', boot);
 
-  function boot() {
+  async function boot() {
+    const communityId = UI.getParam('community') || UI.getParam('c');
+    if (communityId) {
+      try {
+        await bootCommunity(communityId);
+      } catch (err) {
+        showEmpty(err.message || '社区关卡读取失败。');
+      }
+      return;
+    }
     const id = UI.getParam('id');
     if (!id) return showEmpty('没有指定关卡 id。请从关卡库进入，或导入一份题目 JSON。');
     const puzzle = S.getPuzzle(id);
@@ -55,6 +72,53 @@
     }
 
     setTimeout(afterBoot, 380);
+  }
+
+  async function bootCommunity(id) {
+    state.community = { id };
+    const [me, data] = await Promise.all([API.me(), API.getLevel(id)]);
+    state.me = me;
+    state.community = data.level;
+    state.stats = data.level.stats;
+    const puzzle = C.normalizePuzzle(data.level.puzzle);
+    puzzle.id = data.level.id;
+    puzzle.name = data.level.title;
+    state.puzzle = puzzle;
+    cacheEls();
+    bindEvents();
+
+    if (data.myProgress) restoreCommunityProgress(data.myProgress);
+    if (me && me.status === 'active') {
+      try {
+        const started = await API.startLevel(id);
+        state.stats = started.stats;
+        if (!data.myProgress && started.progress) restoreCommunityProgress(started.progress);
+      } catch (err) {
+        if (err.code !== 'approval_pending' && err.code !== 'account_restricted') {
+          UI.toast(err.message || '社区进度同步失败，本局仍可继续。', 'warn', 4200);
+        }
+      }
+    }
+    if (!state.selectedWordId) state.selectedWordId = firstIncompleteWord() ? firstIncompleteWord().id : null;
+    renderAll();
+    renderCommunityPanel();
+    if (state.community.canViewAnswers) {
+      els.authorAnswersBtn.hidden = false;
+      if (UI.getParam('answers') === '1') loadAnswers();
+    }
+    requestAnimationFrame(fitBoard);
+    document.title = state.community.title + ' · 社区试玩 · 字格 Word Gunmu';
+
+    if (!me) {
+      UI.toast('游客模式：可以试玩，但进度不会保存，也不会计入全站统计。', 'info', 4600);
+    } else if (me.status === 'pending') {
+      UI.toast('账号正在等待审核：本局可以试玩，但进度不会计入全站统计。', 'info', 4600);
+    } else if (me.status === 'restricted') {
+      UI.toast('账号已被限制：本局可以试玩，但进度不会保存。', 'warn', 4600);
+    }
+    if (state.restored && !allComplete()) {
+      setTimeout(() => UI.toast('已恢复你在社区的进度。', 'success', 2400), 500);
+    }
   }
 
   function cacheEls() {
@@ -89,7 +153,12 @@
       wordGrid: document.getElementById('wordGrid'),
       rulesBtn: document.getElementById('rulesBtn'),
       lettersBtn: document.getElementById('lettersBtn'),
-      restartBtn: document.getElementById('restartBtn')
+      restartBtn: document.getElementById('restartBtn'),
+      communityPanel: document.getElementById('communityPanel'),
+      authorAnswersBtn: document.getElementById('authorAnswersBtn'),
+      authorPanel: document.getElementById('authorPanel'),
+      authorWordList: document.getElementById('authorWordList'),
+      hideAnswersBtn: document.getElementById('hideAnswersBtn')
     };
     els.content.hidden = false;
   }
@@ -136,8 +205,12 @@
       if (!card) return;
       const word = state.puzzle.words.find(w => w.id === card.dataset.word);
       if (!word) return;
+      if (state.answerVisible && state.answers) {
+        showAnswerForWord(word);
+        return;
+      }
       if (isWordComplete(word)) {
-        UI.toast('「' + word.text + '」已经完成了。', 'info', 2000);
+        UI.toast('「' + word.text + '」已经完成了。' + (state.community && state.community.canViewAnswers ? '点顶部的「标答」可以对照答案。' : ''), 'info', 2400);
         return;
       }
       selectWord(word.id);
@@ -172,6 +245,16 @@
     els.rulesBtn.addEventListener('click', () => WGRules.show({ mode: 'play' }));
     els.lettersBtn.addEventListener('click', openLettersModal);
     els.restartBtn.addEventListener('click', restart);
+    if (els.authorAnswersBtn) els.authorAnswersBtn.addEventListener('click', toggleAnswers);
+    if (els.hideAnswersBtn) els.hideAnswersBtn.addEventListener('click', hideAnswers);
+    if (els.authorWordList) {
+      els.authorWordList.addEventListener('click', event => {
+        const btn = event.target.closest('[data-answer-word]');
+        if (!btn) return;
+        const word = wordById(btn.dataset.answerWord);
+        if (word) showAnswerForWord(word);
+      });
+    }
 
     window.addEventListener('resize', UI.debounce(fitBoard, 160));
     window.addEventListener('pagehide', saveProgress);
@@ -283,6 +366,12 @@
 
   function saveProgress() {
     if (!state.puzzle) return;
+    if (state.community) {
+      if (!state.me || state.me.status !== 'active') return;
+      if (!state.restored && !totalFoundPaths() && !state.startedAt && !state.baseElapsed) return;
+      API.saveElapsed(state.community.id, elapsed()).catch(() => { /* keepalive, best effort */ });
+      return;
+    }
     try {
       S.saveProgress(state.puzzle.id, {
         puzzleId: state.puzzle.id,
@@ -338,6 +427,45 @@
     }
   }
 
+  function restoreCommunityProgress(saved) {
+    if (!saved) return;
+    const found = {};
+    let count = 0;
+    state.puzzle.words.forEach(word => {
+      const list = saved.found && Array.isArray(saved.found[word.id]) ? saved.found[word.id] : [];
+      const seen = new Set();
+      const valid = [];
+      list.slice(0, word.repeat).forEach(path => {
+        if (!Array.isArray(path)) return;
+        const check = C.validatePath({
+          letters: state.puzzle.letters, W: state.puzzle.width, H: state.puzzle.height,
+          condition: C.wordCondition(state.puzzle, word), wrap: state.puzzle.wrap,
+          word: word.text, path
+        });
+        if (!check.ok) return;
+        const key = C.pathKey(path);
+        if (seen.has(key)) return;
+        seen.add(key);
+        valid.push(path);
+      });
+      if (valid.length) {
+        found[word.id] = valid;
+        count += valid.length;
+      }
+    });
+    state.found = found;
+    state.baseElapsed = Math.max(0, Number(saved.elapsedMs) || 0);
+    state.restored = count > 0 || state.baseElapsed > 0 || !!saved.completed;
+    state.selectedWordId = firstIncompleteWord() ? firstIncompleteWord().id : null;
+    if (allComplete()) {
+      state.finished = true;
+      state.completedShown = true;
+      stopTimer();
+    } else if (state.restored) {
+      startTimer();
+    }
+  }
+
   /* ------------------------------------------------------------------ *
    * 查询
    * ------------------------------------------------------------------ */
@@ -380,6 +508,7 @@
     renderWords();
     renderTarget();
     renderTimer();
+    renderAuthorPanel();
   }
 
   function renderHead() {
@@ -390,6 +519,8 @@
       '<span class="chip accent">难度 ' + (Number.isInteger(p.difficulty) ? p.difficulty : Number(p.difficulty).toFixed(1)) + '</span>' +
       '<span class="chip mono">' + p.width + ' × ' + p.height + '</span>' +
       '<span class="chip">' + p.words.length + ' 个单词</span>' +
+      (state.community ? '<span class="chip accent">共享进度</span>' : '') +
+      (state.community ? '<a class="chip ghost" href="player.html?id=' + encodeURIComponent(state.community.author.id) + '">作者 ' + UI.escapeHtml(state.community.author.displayName) + '</a>' : '') +
       (p.wrap ? '<span class="chip gold">' + UI.icon('refresh', 12) + '可穿越边界</span>' : '') +
       categories.slice(0, 3).map(c => '<span class="chip ghost">' + UI.escapeHtml(c) + '</span>').join('');
     els.condText.innerHTML = '每个单词有<strong>各自的距离条件</strong>，选中单词后会显示在这里。';
@@ -502,6 +633,19 @@
           ' d="' + d + '"></path>');
       });
     });
+    if (state.answerVisible && state.answers && state.answers.solutions) {
+      Object.keys(state.answers.solutions).forEach(wordId => {
+        const foundKeys = new Set((state.found[wordId] || []).map(path => C.pathKey(path)));
+        (state.answers.solutions[wordId] || []).forEach(path => {
+          const d = pathD(path);
+          if (!d) return;
+          const selected = state.answerWordId === wordId;
+          const found = foundKeys.has(C.pathKey(path));
+          parts.push('<path class="line line-solution' + (found ? ' solution-found' : '') + (selected ? ' solution-selected' : '') +
+            '" data-answer-word="' + UI.escapeHtml(wordId) + '" d="' + d + '"></path>');
+        });
+      });
+    }
     if (state.draft.length > 1) {
       const d = pathD(state.draft);
       if (d) parts.push('<path class="line line-draft" d="' + d + '"></path>');
@@ -551,17 +695,29 @@
         const classes = ['word-card', 'selectable'];
         if (word.id === selected) classes.push('selected');
         if (done) classes.push('complete');
+        if (state.answerVisible) classes.push('answer-mode');
+        if (word.id === state.answerWordId) classes.push('answer-focus');
         const dots = word.repeat <= 8
           ? '<span class="progress-dots">' + Array.from({ length: word.repeat }, (_, i) => '<i class="' + (i < paths.length ? 'on' : '') + '"></i>').join('') + '</span>'
           : '';
+        const globalWord = communityWordStat(word.id);
+        const globalChip = globalWord && state.stats && state.stats.players
+          ? '<span class="chip ghost" title="全站完成率">全站 ' + globalWord.rate + '%</span>'
+          : '';
+        const answerCount = state.answerVisible && state.answers && state.answers.solutions &&
+          Array.isArray(state.answers.solutions[word.id])
+          ? state.answers.solutions[word.id].length : 0;
+        const answerChip = answerCount ? '<span class="chip gold">标答 ' + answerCount + ' 条</span>' : '';
         return '<button class="' + classes.join(' ') + '" type="button" data-word="' + UI.escapeHtml(word.id) + '" aria-label="' +
-            UI.escapeHtml(word.text + (done ? '，已完成' : '，' + count + ' / ' + word.repeat)) + '">' +
+            UI.escapeHtml(word.text + (done ? '，已完成' : '，' + count + ' / ' + word.repeat) + (state.answerVisible ? '，点击查看标答' : '')) + '">' +
           '<div class="word-card-main">' +
             '<div style="min-width:0">' +
               '<div class="' + (wordPct ? 'word-text' : 'word-text plain') + '"' + textStyle + '>' + UI.escapeHtml(word.text) + '</div>' +
               '<div class="word-meta">' +
                 '<span class="chip ghost cond-chip" title="此单词的距离条件">' + UI.escapeHtml(C.describeCondition(C.wordCondition(p, word))) + '</span>' +
                 (word.repeat > 1 ? '<span class="chip gold">需找 ' + word.repeat + ' 次</span>' : '') +
+                globalChip +
+                answerChip +
                 (done ? '<span class="chip green">' + UI.icon('check', 11) + '完成</span>' : '') +
               '</div>' +
             '</div>' +
@@ -742,9 +898,9 @@
     }
   }
 
-  function verify() {
+  async function verify() {
     const word = wordById(state.selectedWordId);
-    if (!word) return;
+    if (!word || state.verifying) return;
     cancelDemo();
     startTimer();
     if (state.draft.length !== word.text.length) {
@@ -792,12 +948,41 @@
       return;
     }
     const path = state.draft.slice();
-    if (!state.found[word.id]) state.found[word.id] = [];
-    state.found[word.id].push(path);
+    const activeCommunity = !!(state.community && state.me && state.me.status === 'active');
+    if (state.community) {
+      state.verifying = true;
+      UI.setBusy(els.verifyBtn, true, '验证中');
+      try {
+        if (activeCommunity) {
+          const data = await API.verifyPath(state.community.id, word.id, path, elapsed());
+          state.found = data.progress.found || state.found;
+          state.stats = data.stats || state.stats;
+          renderCommunityPanel();
+        } else {
+          await API.checkPath(state.community.id, word.id, path);
+          if (!state.found[word.id]) state.found[word.id] = [];
+          state.found[word.id].push(path);
+        }
+      } catch (err) {
+        UI.toast(err.message || '这条连线没有通过服务端校验。', 'error', 4600);
+        if (err.code === 'duplicate_path' || err.code === 'word_complete') {
+          state.draft = [];
+          renderBoard();
+          renderTarget();
+        }
+        return;
+      } finally {
+        state.verifying = false;
+        UI.setBusy(els.verifyBtn, false);
+      }
+    } else {
+      if (!state.found[word.id]) state.found[word.id] = [];
+      state.found[word.id].push(path);
+    }
     state.lastFoundKey = pathKey;
     state.draft = [];
     state.badStep = null;
-    const count = state.found[word.id].length;
+    const count = foundPaths(word.id).length;
     const wordDone = count >= word.repeat;
     if (wordDone && allComplete()) {
       stopTimer();
@@ -811,13 +996,16 @@
       }
     }
     renderAll();
-    saveProgress();
+    if (!state.community || !activeCommunity) saveProgress();
     if (wordDone) {
       UI.toast(word.repeat > 1
         ? '完成「' + word.text + '」' + word.repeat + ' 次！'
         : '找到「' + word.text + '」！', 'success', 2400);
     } else {
       UI.toast('第 ' + count + ' / ' + word.repeat + ' 次找到「' + word.text + '」。', 'success', 2200);
+    }
+    if (state.community && !activeCommunity) {
+      setTimeout(() => UI.toast('当前是游客 / 待审核模式，这次连线没有计入全站进度。', 'info', 3800), 900);
     }
     if (state.finished) {
       setTimeout(showCompletion, 750);
@@ -843,6 +1031,13 @@
     state.completedShown = true;
     const p = state.puzzle;
     const time = C.formatDuration(elapsed());
+    const community = !!state.community;
+    const active = !!(state.me && state.me.status === 'active');
+    const callout = community
+      ? (active
+        ? '这次通关已经计入全站进度。作者可以点「标答对照」查看自己的答案线。'
+        : '当前是游客 / 待审核模式：本局可以完成，但这次通关没有计入全站进度。')
+      : '所有判定都由距离条件实时计算，本页没有读取任何答案文件。';
     const body =
       '<div class="complete-screen">' +
         '<div class="complete-badge">' + UI.icon('check', 38) + '</div>' +
@@ -854,39 +1049,49 @@
           '<div class="complete-stat"><strong>' + totalFoundPaths() + '</strong><span>连线</span></div>' +
         '</div>' +
         '<div class="callout callout-info" style="text-align:left">' + UI.icon('info', 17) +
-          '<span>所有判定都由距离条件实时计算，本页没有读取任何答案文件。</span>' +
+          '<span>' + UI.escapeHtml(callout) + '</span>' +
         '</div>' +
       '</div>';
+    const actions = community
+      ? [
+          { label: '返回社区', primary: true, icon: 'arrowRight', onClick: () => { location.href = 'community.html'; } },
+          ...(state.community.canViewAnswers ? [{
+            label: '标答对照',
+            icon: 'flag',
+            onClick: () => { setTimeout(() => loadAnswers(), 80); }
+          }] : [])
+        ]
+      : [
+          { label: '再玩一次', onClick: () => { resetGame(); } },
+          {
+            label: '返回编辑器',
+            primary: true,
+            icon: 'edit',
+            onClick: () => { location.href = 'editor.html?id=' + encodeURIComponent(p.id); }
+          },
+          { label: '返回关卡库', onClick: () => { location.href = 'index.html'; } }
+        ];
     UI.openModal({
-      title: '全部完成',
-      eyebrow: 'Level clear',
+      title: community ? '全站进度已更新' : '全部完成',
+      eyebrow: community ? 'Community clear' : 'Level clear',
       body,
       className: 'modal-small',
       dismissable: true,
-      actions: [
-        {
-          label: '再玩一次',
-          onClick: () => { resetGame(); }
-        },
-        {
-          label: '返回编辑器',
-          primary: true,
-          icon: 'edit',
-          onClick: () => {
-            location.href = 'editor.html?id=' + encodeURIComponent(p.id);
-          }
-        },
-        {
-          label: '返回关卡库',
-          onClick: () => {
-            location.href = 'index.html';
-          }
-        }
-      ]
+      actions
     });
   }
 
   async function restart() {
+    if (state.community) {
+      const ok = await UI.confirm({
+        title: '重新载入本页',
+        message: '清空当前页面上的连线并重新载入？',
+        detail: '已经保存到社区的全站进度不会被删除。',
+        okLabel: '重新载入'
+      });
+      if (ok) location.reload();
+      return;
+    }
     const ok = await UI.confirm({
       title: '重新开始',
       message: '清空本关已找到的连线与计时？',
@@ -916,6 +1121,206 @@
     if (els.demoChip) els.demoChip.hidden = true;
     renderAll();
     requestAnimationFrame(fitBoard);
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 社区进度与作者标答
+   * ------------------------------------------------------------------ */
+
+  function communityWordStat(wordId) {
+    if (!state.stats || !Array.isArray(state.stats.words)) return null;
+    return state.stats.words.find(item => item.id === wordId) || null;
+  }
+
+  function communityCategoryStat(name) {
+    if (!state.stats || !Array.isArray(state.stats.categories)) return null;
+    return state.stats.categories.find(item => item.name === name) || null;
+  }
+
+  function spanText(seconds) {
+    const s = Math.max(0, Number(seconds) || 0);
+    if (s < 60) return '不到 1 分钟';
+    const m = Math.floor(s / 60);
+    if (m < 60) return m + ' 分钟';
+    const h = Math.floor(m / 60);
+    if (h < 24) return h + ' 小时';
+    const d = Math.floor(h / 24);
+    if (d < 30) return d + ' 天' + (h % 24 ? ' ' + (h % 24) + ' 小时' : '');
+    return Math.floor(d / 30) + ' 个月' + (d % 30 ? ' ' + (d % 30) + ' 天' : '');
+  }
+
+  function renderCommunityPanel() {
+    if (!els.communityPanel || !state.community) return;
+    const s = state.stats || state.community.stats || {};
+    const start = Date.parse(state.community.publishedAt || state.community.createdAt || '');
+    const end = s.firstCompletedAt ? Date.parse(s.firstCompletedAt) : Date.now();
+    const alive = spanText(start ? (end - start) / 1000 : 0);
+    const cats = Array.isArray(s.categories) ? s.categories : [];
+    const catRows = cats.map(cat =>
+      '<div class="community-cat-row">' +
+        '<span class="community-cat-name">' + (cat.name ? UI.escapeHtml(cat.name) : '<span class="muted">未分类</span>') + '</span>' +
+        '<div class="community-bar sm"><i style="width:' + Math.max(0, Math.min(100, cat.rate || 0)) + '%"></i></div>' +
+        '<span class="mono community-cat-rate">' + (cat.rate || 0) + '%</span>' +
+      '</div>'
+    ).join('');
+    const guest = !state.me;
+    const active = state.me && state.me.status === 'active';
+    els.communityPanel.hidden = false;
+    els.communityPanel.innerHTML =
+      '<div class="community-play-head">' +
+        '<div>' +
+          '<div class="eyebrow">全站共享进度</div>' +
+          '<div class="community-play-rate"><strong>' + (s.progressRate || 0) + '%</strong>' +
+            '<span>' + (s.players || 0) + ' 人挑战 · ' + (s.completed || 0) + ' 人通关' +
+            (s.avgSeconds ? ' · 平均 ' + C.formatDuration(s.avgSeconds * 1000) : '') + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="community-play-times">' +
+          '<span>创建 ' + UI.formatDate(state.community.publishedAt) + '</span>' +
+          '<span>首通 ' + (s.firstCompletedAt ? UI.formatDate(s.firstCompletedAt) : '尚未完成') + '</span>' +
+          '<span>存活 ' + (s.firstCompletedAt ? '首通前 ' + alive : '已 ' + alive) + '</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="community-bar" role="progressbar" aria-label="全站平均完成度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + (s.progressRate || 0) + '"><i style="width:' + Math.max(0, Math.min(100, s.progressRate || 0)) + '%"></i></div>' +
+      (catRows ? '<div class="community-cats">' + catRows + '</div>' : '') +
+      (guest
+        ? '<div class="community-guest-note">游客模式：可以试玩，进度不计入全站。' +
+          '<a href="account.html?next=' + encodeURIComponent('play.html?community=' + state.community.id) + '">登录 / 注册</a></div>'
+        : !active
+          ? '<div class="community-guest-note">当前账号未通过审核或被限制：本局不计入全站。' +
+            '<a href="account.html?next=' + encodeURIComponent('play.html?community=' + state.community.id) + '">查看账号</a></div>'
+          : '') +
+      (state.community.canViewAnswers
+        ? '<div class="community-author-note">你是作者：可以点顶部「标答」查看自己的答案线，并与当前进度对照。</div>'
+        : '');
+  }
+
+  function setAnswerButtonLabel(text) {
+    if (!els.authorAnswersBtn) return;
+    const label = els.authorAnswersBtn.querySelector('.btn-label');
+    if (label) label.textContent = text;
+  }
+
+  async function toggleAnswers() {
+    if (!state.answers) {
+      await loadAnswers();
+      return;
+    }
+    state.answerVisible = !state.answerVisible;
+    if (!state.answerVisible) state.answerWordId = null;
+    setAnswerButtonLabel(state.answerVisible ? '隐藏' : '标答');
+    renderBoard();
+    renderWords();
+    renderAuthorPanel();
+  }
+
+  async function loadAnswers() {
+    if (!state.community || !state.community.canViewAnswers) return;
+    if (state.answers) {
+      state.answerVisible = true;
+      setAnswerButtonLabel('隐藏');
+      renderBoard();
+      renderWords();
+      renderAuthorPanel();
+      return;
+    }
+    UI.setBusy(els.authorAnswersBtn, true, '读取');
+    try {
+      const data = await API.getAnswers(state.community.id);
+      state.answers = { solutions: data.solutions || {}, checks: data.checks || {} };
+      state.answerVisible = true;
+      setAnswerButtonLabel('隐藏');
+      renderBoard();
+      renderWords();
+      renderAuthorPanel();
+      UI.toast('标答已载入：金色虚线是未找到的标答，绿色虚线已在你进度中。', 'success', 4200);
+    } catch (err) {
+      UI.toast(err.message || '标答读取失败。', 'error', 4600);
+    } finally {
+      UI.setBusy(els.authorAnswersBtn, false);
+      setAnswerButtonLabel(state.answerVisible ? '隐藏' : '标答');
+    }
+  }
+
+  function hideAnswers() {
+    state.answerVisible = false;
+    state.answerWordId = null;
+    setAnswerButtonLabel('标答');
+    renderBoard();
+    renderWords();
+    renderAuthorPanel();
+  }
+
+  function renderAuthorPanel() {
+    if (!els.authorPanel || !els.authorWordList) return;
+    if (!state.answerVisible || !state.answers) {
+      els.authorPanel.hidden = true;
+      els.authorWordList.innerHTML = '';
+      return;
+    }
+    const words = state.puzzle.words || [];
+    const foundMap = {};
+    words.forEach(word => {
+      const keys = new Set(foundPaths(word.id).map(path => C.pathKey(path)));
+      const paths = state.answers.solutions[word.id] || [];
+      foundMap[word.id] = paths.filter(path => keys.has(C.pathKey(path))).length;
+    });
+    els.authorPanel.hidden = false;
+    els.authorWordList.innerHTML = words.map(word => {
+      const paths = state.answers.solutions[word.id] || [];
+      const found = foundMap[word.id] || 0;
+      const selected = state.answerWordId === word.id;
+      return '<button class="author-word' + (selected ? ' selected' : '') + '" type="button" data-answer-word="' + UI.escapeHtml(word.id) + '">' +
+        '<span class="author-word-text">' + UI.escapeHtml(word.text) + '</span>' +
+        '<span class="chip ghost">' + paths.length + ' 条标答</span>' +
+        '<span class="author-word-found">' + (found ? found + ' / ' + paths.length + ' 已找到' : '未找到') + '</span>' +
+        '<span class="author-word-arrow">' + UI.icon('chevronDown', 14) + '</span>' +
+      '</button>';
+    }).join('');
+  }
+
+  function showAnswerForWord(word) {
+    if (!state.answers) {
+      loadAnswers().then(() => { if (state.answers) showAnswerForWord(word); });
+      return;
+    }
+    state.answerVisible = true;
+    state.answerWordId = word.id;
+    setAnswerButtonLabel('隐藏');
+    renderBoard();
+    renderWords();
+    renderAuthorPanel();
+    const paths = state.answers.solutions[word.id] || [];
+    const foundKeys = new Set(foundPaths(word.id).map(path => C.pathKey(path)));
+    const rows = paths.length
+      ? paths.map((path, index) => {
+          const found = foundKeys.has(C.pathKey(path));
+          return '<div class="answer-path-row' + (found ? ' found' : '') + '">' +
+            '<div class="answer-path-head">' +
+              '<strong>标答 ' + (index + 1) + '</strong>' +
+              '<span class="chip ' + (found ? 'green' : 'gold') + '">' + (found ? '已在你进度中' : '尚未找到') + '</span>' +
+            '</div>' +
+            '<div class="answer-path-coords mono">' + UI.escapeHtml(UI.pathLabel(path)) + '</div>' +
+          '</div>';
+        }).join('')
+      : '<div class="callout callout-warn">这个单词没有保存标答。</div>';
+    UI.openModal({
+      title: word.text + ' · 标答对照',
+      eyebrow: 'Author answer',
+      body:
+        '<div class="summary-box" style="margin-bottom:12px">' +
+          '<span class="label">条件</span>' + UI.escapeHtml(C.describeCondition(C.wordCondition(state.puzzle, word))) +
+          ' · 需要 ' + word.repeat + ' 次 · 你已找到 ' + foundPaths(word.id).length + ' / ' + word.repeat +
+        '</div>' +
+        '<div class="answer-path-list">' + rows + '</div>' +
+        '<div class="callout callout-info" style="margin-top:12px">' + UI.icon('info', 17) +
+          '<span>棋盘上已经用虚线画出这个单词的全部标答；关闭弹窗后仍然保留。点「隐藏标答」可以回到普通试玩。</span>' +
+        '</div>',
+      actions: [
+        { label: '关闭' },
+        { label: '隐藏标答', onClick: () => { hideAnswers(); } }
+      ]
+    });
   }
 
   /* ------------------------------------------------------------------ *

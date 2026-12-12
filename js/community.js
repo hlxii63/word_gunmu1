@@ -1,0 +1,281 @@
+/* 字格 · 社区题库 */
+(function () {
+  'use strict';
+  const C = window.WGCore;
+  const UI = window.WGUI;
+  const API = window.WGAPI;
+
+  const state = {
+    me: null,
+    items: [],
+    total: 0,
+    page: 1,
+    limit: 12,
+    q: '',
+    sort: 'latest',
+    loading: false,
+    overview: null
+  };
+
+  let els = {};
+  let searchTimer = null;
+
+  document.addEventListener('DOMContentLoaded', boot);
+
+  async function boot() {
+    els = {
+      grid: document.getElementById('communityGrid'),
+      empty: document.getElementById('communityEmpty'),
+      emptyTitle: document.getElementById('emptyTitle'),
+      emptyText: document.getElementById('emptyText'),
+      listSub: document.getElementById('listSub'),
+      listCount: document.getElementById('listCount'),
+      loadMore: document.getElementById('loadMoreBtn'),
+      search: document.getElementById('searchInput'),
+      sort: document.getElementById('sortSelect'),
+      refresh: document.getElementById('refreshBtn'),
+      notice: document.getElementById('communityNotice'),
+      authSlot: document.getElementById('authSlot'),
+      statLevels: document.getElementById('statLevels'),
+      statPlayers: document.getElementById('statPlayers'),
+      statCompletions: document.getElementById('statCompletions'),
+      statWords: document.getElementById('statWords'),
+      heroUpload: document.getElementById('heroUploadBtn'),
+      uploadLink: document.getElementById('uploadLink')
+    };
+    state.me = await API.me();
+    renderAuth();
+    bindEvents();
+    await load(1, true);
+    setInterval(() => {
+      if (state.items.length) renderList();
+    }, 30000);
+  }
+
+  function bindEvents() {
+    els.search.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        state.q = els.search.value.trim();
+        load(1, true);
+      }, 260);
+    });
+    els.sort.addEventListener('change', () => {
+      state.sort = els.sort.value || 'latest';
+      load(1, true);
+    });
+    els.refresh.addEventListener('click', () => load(1, true));
+    els.loadMore.addEventListener('click', () => load(state.page + 1, false));
+    els.grid.addEventListener('click', onGridClick);
+  }
+
+  function renderAuth() {
+    const user = state.me;
+    const active = user && user.status === 'active';
+    if (!user) {
+      els.authSlot.innerHTML = '<a class="btn btn-primary" href="account.html?next=community.html">登录 / 注册</a>';
+      if (els.uploadLink) els.uploadLink.href = 'account.html?next=upload.html';
+      if (els.heroUpload) els.heroUpload.href = 'account.html?next=upload.html';
+      showNotice('info', '游客可以浏览和试玩所有社区关卡。注册并通过开发者审核后，才能上传关卡、保存进度并计入全站统计。');
+      return;
+    }
+    const initial = (user.displayName || user.username || '字').slice(0, 1).toUpperCase();
+    const role = user.role === 'developer' ? '开发者' : user.status === 'pending' ? '待审核' : user.status === 'restricted' ? '已限制' : '玩家';
+    els.authSlot.innerHTML =
+      '<a class="user-chip" href="account.html?next=community.html" title="账号与审核状态">' +
+        '<span class="user-avatar">' + UI.escapeHtml(initial) + '</span>' +
+        '<span class="user-chip-text"><strong>' + UI.escapeHtml(user.displayName || user.username) + '</strong><small>' + role + '</small></span>' +
+      '</a>';
+    if (els.uploadLink) els.uploadLink.href = active ? 'upload.html' : 'account.html?next=upload.html';
+    if (els.heroUpload) els.heroUpload.href = active ? 'upload.html' : 'account.html?next=upload.html';
+    if (user.status === 'pending') {
+      showNotice('info', '账号「' + user.username + '」正在等待开发者审核。通过后上传关卡和保存进度会自动解锁；现在可以先浏览社区。');
+    } else if (user.status === 'restricted') {
+      showNotice('warn', '账号当前被限制，暂时不能上传关卡或保存社区进度。' + (user.restrictedReason ? '原因：' + user.restrictedReason : ''));
+    } else if (user.status === 'rejected') {
+      showNotice('warn', '这个账号的注册申请未通过，暂时不能使用社区功能。');
+    } else {
+      hideNotice();
+    }
+  }
+
+  function showNotice(tone, text) {
+    if (!els.notice) return;
+    els.notice.className = 'callout ' + (tone === 'warn' ? 'callout-warn' : 'callout-info');
+    els.notice.innerHTML = UI.icon(tone === 'warn' ? 'info' : 'info', 17) + '<span>' + UI.escapeHtml(text) + '</span>';
+    els.notice.classList.remove('hide');
+  }
+
+  function hideNotice() {
+    if (els.notice) els.notice.classList.add('hide');
+  }
+
+  async function load(page, replace) {
+    if (state.loading) return;
+    state.loading = true;
+    if (replace) {
+      els.listSub.textContent = '正在读取社区题库…';
+      els.empty.classList.add('hide');
+    }
+    UI.setBusy(els.refresh, true, '读取中');
+    try {
+      const [overview, data] = await Promise.all([
+        API.overview(),
+        API.listLevels({ q: state.q, sort: state.sort, page, limit: state.limit })
+      ]);
+      state.overview = overview.overview;
+      state.total = data.total;
+      state.page = data.page;
+      state.items = replace ? data.items : state.items.concat(data.items);
+      renderStats();
+      renderList();
+      renderLoadMore();
+      els.listSub.textContent = state.q
+        ? '搜索「' + state.q + '」 · 共 ' + state.total + ' 个结果'
+        : '共 ' + state.total + ' 个关卡 · 按' + sortLabel(state.sort);
+    } catch (err) {
+      els.listSub.textContent = '读取失败：' + (err.message || '未知错误');
+      if (!state.items.length) {
+        els.empty.classList.remove('hide');
+        els.emptyTitle.textContent = '暂时读不到社区';
+        els.emptyText.textContent = err.message || '请检查网络后重试。';
+      }
+      UI.toast(err.message || '社区读取失败', 'error', 4600);
+    } finally {
+      state.loading = false;
+      UI.setBusy(els.refresh, false);
+    }
+  }
+
+  function renderStats() {
+    const o = state.overview;
+    if (!o) return;
+    els.statLevels.textContent = o.levels;
+    els.statPlayers.textContent = o.starts;
+    els.statCompletions.textContent = o.completions;
+    els.statWords.textContent = o.words;
+  }
+
+  function sortLabel(sort) {
+    return ({ latest: '最新发布', popular: '最多人玩', progress: '全站完成度', difficult: '难度', words: '单词数' })[sort] || '最新发布';
+  }
+
+  function renderList() {
+    if (!state.items.length) {
+      els.grid.innerHTML = '';
+      els.empty.classList.remove('hide');
+      els.emptyTitle.textContent = state.q ? '没有找到匹配的关卡' : '还没有社区关卡';
+      els.emptyText.textContent = state.q
+        ? '换一个关键词，或者清空搜索看看全部关卡。'
+        : '成为第一个上传关卡的人。注册并通过开发者审核后即可发布。';
+      return;
+    }
+    els.empty.classList.add('hide');
+    els.grid.innerHTML = state.items.map(cardHtml).join('');
+    els.listCount.textContent = state.items.length + ' / ' + state.total;
+  }
+
+  function renderLoadMore() {
+    if (!els.loadMore) return;
+    els.loadMore.classList.toggle('hide', state.items.length >= state.total);
+  }
+
+  function cardHtml(level) {
+    const stats = level.stats || {};
+    const categories = Array.isArray(level.categories) ? level.categories : [];
+    const chips = categories.slice(0, 4).map(cat =>
+      '<span class="chip ghost">' + UI.escapeHtml(cat.name || '未分类') + ' <span class="muted">' + cat.words + '</span></span>'
+    ).join('') + (categories.length > 4 ? '<span class="more">+' + (categories.length - 4) + '</span>' : '');
+    const diff = Number.isInteger(level.difficulty) ? level.difficulty : Number(level.difficulty || 1).toFixed(1);
+    const rate = Math.max(0, Math.min(100, Number(stats.progressRate) || 0));
+    const first = stats.firstCompletedAt
+      ? UI.formatDate(stats.firstCompletedAt)
+      : '尚未完成';
+    const startTime = Date.parse(level.publishedAt || level.createdAt || '');
+    const endTime = stats.firstCompletedAt ? Date.parse(stats.firstCompletedAt) : Date.now();
+    const alive = formatSpan(startTime ? (endTime - startTime) / 1000 : 0);
+    const survival = stats.firstCompletedAt ? '首通前 ' + alive : '已存活 ' + alive;
+    const metaLine = stats.players
+      ? stats.players + ' 人挑战 · ' + stats.completed + ' 人通关' +
+        (stats.avgSeconds ? ' · 平均 ' + C.formatDuration(stats.avgSeconds * 1000) : '')
+      : '还没有人挑战';
+    const authorHref = 'player.html?id=' + encodeURIComponent(level.author.id);
+    const actions = [
+      '<a class="btn btn-soft btn-sm" href="play.html?community=' + encodeURIComponent(level.id) + '">' + UI.icon('play', 14) + '试玩</a>'
+    ];
+    if (level.canViewAnswers) {
+      actions.push('<a class="btn btn-ghost btn-sm" href="play.html?community=' + encodeURIComponent(level.id) + '&answers=1" title="只有作者可以查看标答">' + UI.icon('flag', 14) + '标答对照</a>');
+    }
+    if (level.canDelete) {
+      actions.push('<button class="icon-btn danger" type="button" title="删除关卡" aria-label="删除关卡" data-act="delete" data-id="' + UI.escapeHtml(level.id) + '" data-title="' + UI.escapeHtml(level.title) + '">' + UI.icon('trash', 16) + '</button>');
+    }
+    return '<article class="community-card" data-id="' + UI.escapeHtml(level.id) + '">' +
+      '<div class="community-card-top">' +
+        '<div style="min-width:0">' +
+          '<div class="community-card-title">' + UI.escapeHtml(level.title) + (level.wrap ? '<span class="wrap-star" title="可穿越边界">*</span>' : '') + '</div>' +
+          '<div class="community-card-author">作者 <a href="' + authorHref + '">' + UI.escapeHtml(level.author.displayName) + '</a>' +
+            '<span class="dot"></span><span>' + UI.formatDate(level.publishedAt) + '</span>' +
+            '<span class="dot"></span><span class="mono">' + level.width + ' × ' + level.height + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="level-diff" title="预估难度"><strong>' + diff + '</strong><span>难度</span></div>' +
+      '</div>' +
+      (level.description ? '<p class="community-card-desc">' + UI.escapeHtml(level.description) + '</p>' : '') +
+      '<div class="level-words">' + (chips || '<span class="muted small">未分类</span>') + '</div>' +
+      '<div class="community-progress">' +
+        '<div class="community-progress-head"><span>全站完成度</span><strong>' + rate + '%</strong></div>' +
+        '<div class="community-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + rate + '"><i style="width:' + rate + '%"></i></div>' +
+        '<div class="community-progress-sub"><span>' + UI.escapeHtml(metaLine) + '</span><span>' + level.wordCount + ' 个单词 · ' + level.requiredCount + ' 条线</span></div>' +
+      '</div>' +
+      '<div class="community-times">' +
+        '<div><span>创建时间</span><strong>' + UI.formatDate(level.publishedAt) + '</strong></div>' +
+        '<div><span>完成时间</span><strong>' + first + '</strong></div>' +
+        '<div><span>存活时长</span><strong>' + survival + '</strong></div>' +
+      '</div>' +
+      '<div class="community-card-foot">' +
+        '<span class="level-status ' + (stats.completed ? 'good' : stats.players ? 'warn' : '') + '"><span class="badge-dot"></span>' +
+          (stats.completed ? '已有玩家通关' : stats.players ? '等待首位通关' : '等待挑战') + '</span>' +
+        '<div class="btn-row" style="gap:4px">' + actions.join('') + '</div>' +
+      '</div>' +
+    '</article>';
+  }
+
+  function formatSpan(seconds) {
+    const s = Math.max(0, Number(seconds) || 0);
+    if (s < 60) return '不到 1 分钟';
+    const minutes = Math.floor(s / 60);
+    if (minutes < 60) return minutes + ' 分钟';
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return hours + ' 小时';
+    const days = Math.floor(hours / 24);
+    if (days < 30) return days + ' 天' + (hours % 24 ? ' ' + (hours % 24) + ' 小时' : '');
+    const months = Math.floor(days / 30);
+    return months + ' 个月' + (days % 30 ? ' ' + (days % 30) + ' 天' : '');
+  }
+
+  async function onGridClick(event) {
+    const btn = event.target.closest('[data-act="delete"]');
+    if (!btn) return;
+    event.preventDefault();
+    const id = btn.dataset.id;
+    const title = btn.dataset.title || '这个关卡';
+    const isDeveloper = state.me && state.me.role === 'developer';
+    const ok = await UI.confirm({
+      title: '删除社区关卡',
+      message: '确定删除「' + title + '」吗？',
+      detail: isDeveloper ? '开发者删除会同时移除标答和所有人的进度，无法恢复。' : '会同时移除标答和所有人的进度，无法恢复。',
+      danger: true,
+      okLabel: '删除'
+    });
+    if (!ok) return;
+    UI.setBusy(btn, true, '删除中');
+    try {
+      await API.deleteLevel(id);
+      UI.toast('已删除「' + title + '」。', 'success');
+      await load(1, true);
+    } catch (err) {
+      UI.toast(err.message || '删除失败', 'error', 4600);
+      UI.setBusy(btn, false);
+    }
+  }
+})();

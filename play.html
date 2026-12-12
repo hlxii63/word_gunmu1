@@ -33,6 +33,10 @@
           <svg class="icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h12M8 12h12M8 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></svg>
           <span class="btn-label">字母表</span>
         </button>
+        <button class="btn btn-ghost icon-only" id="authorAnswersBtn" type="button" aria-label="作者标答对照" title="作者标答对照" hidden>
+          <svg class="icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4c5-3 9 3 14 0v9c-5 3-9-3-14 0"/></svg>
+          <span class="btn-label">标答</span>
+        </button>
         <button class="btn btn-ghost icon-only" id="restartBtn" type="button" aria-label="重新开始" title="重新开始">
           <svg class="icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 6"/><path d="M20 4v7h-7"/></svg>
           <span class="btn-label">重新开始</span>
@@ -60,6 +64,8 @@
           <div class="cond-extra" id="condExtra"></div>
         </div>
       </section>
+
+      <section class="card community-play-panel" id="communityPanel" hidden></section>
 
       <section class="card board-card" id="boardCard" style="margin-bottom:14px">
         <div class="board-top">
@@ -110,6 +116,18 @@
         </div>
       </section>
 
+      <section class="card author-panel" id="authorPanel" hidden>
+        <div class="author-panel-head">
+          <div>
+            <div class="eyebrow">Author answers</div>
+            <h2>标答对照</h2>
+            <p class="sub">金色虚线是标答，绿色虚线是已经出现在你当前进度里的标答。点击单词查看对应答案。</p>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="hideAnswersBtn" type="button">隐藏标答</button>
+        </div>
+        <div class="author-word-list" id="authorWordList"></div>
+      </section>
+
       <section class="card play-words" aria-labelledby="wordsTitle">
         <div class="words-head">
           <div>
@@ -144,6 +162,7 @@
   <script defer src="js/store.js"></script>
   <script defer src="js/ui.js"></script>
   <script defer src="js/rules.js"></script>
+  <script defer src="js/api.js"></script>
   <script defer src="js/play.js"></script>
 </body>
 </html>

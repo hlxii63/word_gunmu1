@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f3f1ec">
+  <meta name="description" content="字格 Word Gunmu 社区上传：发布题目与私有标答，服务端校验后进入社区题库。">
+  <title>上传关卡 · 字格 Word Gunmu</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="index.html" aria-label="字格首页">
+        <span class="brand-mark">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <path d="M6 18L18 6" stroke="#8fd0c6"/>
+            <circle cx="6" cy="6" r="1.7" fill="currentColor" stroke="none"/>
+            <circle cx="18" cy="18" r="1.7" fill="currentColor" stroke="none"/>
+            <circle cx="18" cy="6" r="1.1" fill="currentColor" stroke="none" opacity=".5"/>
+            <circle cx="6" cy="18" r="1.1" fill="currentColor" stroke="none" opacity=".5"/>
+          </svg>
+        </span>
+        <span class="brand-text"><strong>字格</strong><small>WORD GUNMU</small></span>
+      </a>
+      <div class="top-actions">
+        <a class="btn btn-ghost" href="community.html">社区</a>
+        <a class="btn btn-ghost icon-only" href="index.html" aria-label="本机关卡库" title="本机关卡库">
+          <svg class="icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg>
+          <span class="btn-label">本机</span>
+        </a>
+        <span id="authSlot"></span>
+      </div>
+    </div>
+  </header>
+
+  <main class="page page-narrow">
+    <section class="card upload-gate" id="gate" hidden>
+      <div class="empty-icon">
+        <svg class="icon" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9"/><path d="M7 14l5-5 5 5"/><path d="M4 5h16"/></svg>
+      </div>
+      <h1 class="complete-title" style="font-size:24px" id="gateTitle">需要登录</h1>
+      <p class="muted" id="gateText" style="margin:8px 0 18px">注册并通过开发者审核后，才能上传社区关卡。</p>
+      <div class="btn-row" style="justify-content:center">
+        <a class="btn btn-primary" id="gateLogin" href="account.html?next=upload.html">登录 / 注册</a>
+        <a class="btn btn-ghost" href="community.html">先逛逛社区</a>
+      </div>
+    </section>
+
+    <section id="uploadContent" hidden>
+      <div class="page-intro">
+        <div>
+          <div class="eyebrow">Publish a level</div>
+          <h1 class="hero-title" style="font-size:32px">把这道题，<em>放进社区。</em></h1>
+          <p class="muted" style="margin-top:8px">题目会公开；标答只保存到服务端，只有作者本人能查看。</p>
+        </div>
+      </div>
+
+      <section class="card upload-card">
+        <div class="upload-section-head">
+          <h2>1. 选择题目来源</h2>
+          <span class="muted small">支持本机关卡库，或导入题目 / 答案 JSON</span>
+        </div>
+        <div class="field">
+          <label for="localSelect">从本机关卡库载入</label>
+          <select class="input select" id="localSelect">
+            <option value="">— 不载入，手动选择文件 —</option>
+          </select>
+          <p class="field-hint">本机已有标答的关卡会一并载入题目和答案。</p>
+        </div>
+        <div class="upload-file-row">
+          <div class="field">
+            <label for="puzzleFile">题目 JSON</label>
+            <input class="input file-input" id="puzzleFile" type="file" accept=".json,application/json">
+          </div>
+          <div class="field">
+            <label for="answerFile">答案 JSON</label>
+            <input class="input file-input" id="answerFile" type="file" accept=".json,application/json">
+          </div>
+        </div>
+        <div class="callout callout-info">
+          <span>答案 JSON 必须与题目属于同一关（puzzleId 匹配），并且每个单词的标答数量不少于所需次数。服务端会重新校验字母、直线、距离条件和公式。</span>
+        </div>
+      </section>
+
+      <section class="card upload-card" id="previewCard" hidden>
+        <div class="upload-section-head">
+          <h2>2. 检查预览</h2>
+          <span class="chip" id="previewBadge">–</span>
+        </div>
+        <div id="previewBody"></div>
+      </section>
+
+      <section class="card upload-card" id="metaCard" hidden>
+        <div class="upload-section-head">
+          <h2>3. 填写发布信息</h2>
+          <span class="muted small">标题必填，简介可选</span>
+        </div>
+        <div class="field">
+          <label for="titleInput">关卡标题</label>
+          <input class="input" id="titleInput" maxlength="40" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="descriptionInput">简介 <span class="muted small">可选</span></label>
+          <textarea class="input textarea" id="descriptionInput" maxlength="400" rows="3" placeholder="给玩家的提示、主题或想说的话…"></textarea>
+        </div>
+        <div class="upload-publish-row">
+          <button class="btn btn-primary btn-lg" id="publishBtn" type="button">发布到社区</button>
+          <span class="muted small">发布后立即出现在社区题库；作者可以删除自己的关卡。</span>
+        </div>
+        <div id="publishStatus" class="account-status hidden" aria-live="polite"></div>
+      </section>
+    </section>
+
+    <div class="foot-note">
+      <span>服务端校验 · 标答私有 · 作者可对照</span>
+      <span>字格 Word Gunmu · 上传</span>
+    </div>
+  </main>
+
+  <script defer src="js/core.js"></script>
+  <script defer src="js/store.js"></script>
+  <script defer src="js/ui.js"></script>
+  <script defer src="js/api.js"></script>
+  <script defer src="js/upload.js"></script>
+</body>
+</html>
