@@ -1562,7 +1562,7 @@
       ['dx', 'dx'],
       ['adx + ady', '|dx|+|dy|'],
       ['n * 2', '2n'],
-      ['n ^ 2', 'n²'],
+      ['n ^ 3', 'n³'],
       ['dx - dy', 'dx−dy']
     ];
     const setTemplates = [
