@@ -35,6 +35,8 @@
     const host = await WGHost.probe();
     if (host.static) {
       WGHost.banner();
+      const foot = document.querySelector('.foot-note');
+      if (foot) foot.classList.add('hide');
       els.gate.hidden = false;
       els.gateText.textContent = '纯静态版没有后端，开发者后台不可用。' +
         (host.reason ? '（' + host.reason + '）' : '');

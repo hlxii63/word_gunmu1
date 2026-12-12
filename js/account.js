@@ -21,6 +21,8 @@
 
   function renderStatic(host) {
     WGHost.banner();
+    const foot = document.querySelector('.foot-note');
+    if (foot) foot.classList.add('hide');
     document.getElementById('authTabs').classList.add('hidden');
     document.getElementById('loginForm').classList.add('hidden');
     document.getElementById('registerForm').classList.add('hidden');

@@ -60,6 +60,10 @@
     if (stats) stats.classList.add('hide');
     const toolbar = document.querySelector('.community-toolbar');
     if (toolbar) toolbar.classList.add('hide');
+    const listHead = document.querySelector('.community-list-head');
+    if (listHead) listHead.classList.add('hide');
+    const footNote = document.querySelector('.foot-note');
+    if (footNote) footNote.firstElementChild.textContent = '纯静态版 · 本机关卡库、编辑器和试玩可直接使用';
     els.listSub.textContent = '纯静态版 · 社区接口未连接';
     els.listCount.textContent = '0';
     els.loadMore.classList.add('hide');
@@ -77,9 +81,16 @@
     }
     els.authSlot.innerHTML = '<span class="chip ghost">纯静态版</span>';
     if (els.uploadLink) els.uploadLink.href = 'index.html';
+    const desc = document.querySelector('.community-hero-copy .hero-desc');
+    if (desc) desc.textContent = '当前是纯静态版：这张页面需要社区后端，所以题库和进度都读不到。本机关卡库、出题编辑器和试玩不受影响，可以先用它们。';
     if (els.heroUpload) {
       els.heroUpload.href = 'index.html';
-      els.heroUpload.textContent = '浏览本机关卡';
+      els.heroUpload.textContent = '进入本机关卡库';
+    }
+    const heroGhost = document.querySelector('.community-hero-actions .btn-ghost');
+    if (heroGhost) {
+      heroGhost.href = 'editor.html';
+      heroGhost.textContent = '去出题';
     }
   }
 
