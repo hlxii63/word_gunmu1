@@ -264,7 +264,7 @@
     return '<article class="community-card" data-id="' + UI.escapeHtml(level.id) + '">' +
       '<div class="community-card-top">' +
         '<div style="min-width:0">' +
-          '<div class="community-card-title">' + UI.escapeHtml(level.title) + (level.wrap ? '<span class="wrap-star" title="可穿越边界">*</span>' : '') + '</div>' +
+          '<div class="community-card-title">' + UI.escapeHtml(level.title) + (level.wrap ? '<span class="wrap-star" title="有单词可穿越边界">*</span>' : '') + '</div>' +
           '<div class="community-card-author">作者 <a href="' + authorHref + '">' + UI.escapeHtml(level.author.displayName) + '</a>' +
             '<span class="dot"></span><span>' + UI.formatDate(level.publishedAt) + '</span>' +
             '<span class="dot"></span><span class="mono">' + level.width + ' × ' + level.height + '</span>' +

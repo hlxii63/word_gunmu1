@@ -101,7 +101,7 @@ test('穿越示例的每条标答都共线', () => {
     a.solutions[w.id].forEach(path => {
       const v = C.validatePath({
         letters: p.letters, W: p.width, H: p.height,
-        condition: C.wordCondition(p, w), wrap: p.wrap, word: w.text, path
+        condition: C.wordCondition(p, w), wrap: C.wordWrap(p, w), word: w.text, path
       });
       assert.strictEqual(v.ok, true, w.text + ' ' + C.pathKey(path));
     });
@@ -265,6 +265,59 @@ test('取值表达式支持加减乘除与指数', () => {
   assert.strictEqual(C.describeCondition(cond), 'n² ∈ {9, 16}');
   assert.strictEqual(C.describeCondition(C.normalizeCondition({ expr: 'n ** 3', set: '[8, 27]' })), 'n³ ∈ [8, 27]');
   assert.deepStrictEqual(JSON.parse(JSON.stringify(cond)), { expr: 'n ^ 2', set: '{9, 16}' });
+});
+
+test('穿越边界是每个单词自己的设置', () => {
+  const letters = new Array(16).fill('');
+  letters[0] = 'B'; letters[3] = 'A';
+  letters[4] = 'B'; letters[7] = 'A';
+  const mixed = C.normalizePuzzle({
+    width: 4, height: 4,
+    condition: { expr: 'n2', set: '{1}' },
+    letters,
+    words: [
+      { id: 'w1', text: 'AB', wrap: true },
+      { id: 'w2', text: 'BA', wrap: false }
+    ]
+  });
+  assert.strictEqual(C.wordWrap(mixed, 'w1'), true);
+  assert.strictEqual(C.wordWrap(mixed, 'w2'), false);
+  assert.strictEqual(C.puzzleHasWrap(mixed), true);
+  assert.strictEqual('wrap' in mixed, false, '整关不再保存 wrap');
+
+  const crossing = [[3, 0], [0, 0]];
+  const ok = C.validatePath({
+    letters: mixed.letters, W: 4, H: 4,
+    condition: C.wordCondition(mixed, 'w1'), wrap: C.wordWrap(mixed, 'w1'),
+    word: 'AB', path: crossing
+  });
+  assert.strictEqual(ok.ok, true);
+  const sameStep = [[0, 1], [3, 1]];
+  const rejected = C.validatePath({
+    letters: mixed.letters, W: 4, H: 4,
+    condition: C.wordCondition(mixed, 'w2'), wrap: C.wordWrap(mixed, 'w2'),
+    word: 'BA', path: sameStep
+  });
+  assert.strictEqual(rejected.ok, false);
+  assert.ok(rejected.errors.some(e => e.kind === 'distance'));
+});
+
+test('旧版整关穿越开关会迁移到每个单词', () => {
+  const legacy = C.normalizePuzzle({
+    width: 4, height: 4, wrap: true,
+    condition: { expr: 'n', set: '[1, 1]' },
+    letters: new Array(16).fill(''),
+    words: [
+      { id: 'w1', text: 'AB' },
+      { id: 'w2', text: 'BA', wrap: false }
+    ]
+  });
+  assert.strictEqual(C.wordWrap(legacy, 'w1'), true);
+  assert.strictEqual(C.wordWrap(legacy, 'w2'), false, '单词自己的设置优先');
+  assert.strictEqual(C.puzzleHasWrap(legacy), true);
+  const fresh = C.newPuzzle({ width: 4, height: 4, wrap: true });
+  assert.strictEqual('wrap' in fresh, false);
+  assert.strictEqual(C.puzzleHasWrap(fresh), false);
 });
 
 console.log('\nall tests passed.');

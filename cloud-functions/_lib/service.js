@@ -104,7 +104,7 @@ export function publicLevel(level, stats, viewer) {
     difficulty: level.puzzle.difficulty,
     width: level.puzzle.width,
     height: level.puzzle.height,
-    wrap: !!level.puzzle.wrap,
+    wrap: C.puzzleHasWrap(level.puzzle),
     categories: prefixCategories(level.puzzle),
     wordCount: level.wordCount,
     requiredCount: level.requiredCount,
@@ -220,7 +220,7 @@ function validateWordPath(level, word, path) {
     W: level.puzzle.width,
     H: level.puzzle.height,
     condition: C.wordCondition(level.puzzle, word),
-    wrap: level.puzzle.wrap,
+    wrap: C.wordWrap(level.puzzle, word),
     word: word.text,
     path: clean
   });
@@ -336,7 +336,10 @@ export function validateUpload(puzzleInput, answerInput) {
     }
     const expr = answer.checks[word.id];
     if (expr) {
-      const eq = C.checkEquivalence(puzzle, expr, C.wordCondition(puzzle, word));
+      const eq = C.checkEquivalence(
+        { width: puzzle.width, height: puzzle.height, wrap: C.wordWrap(puzzle, word) },
+        expr, C.wordCondition(puzzle, word)
+      );
       if (!eq.ok) errors.push('「' + word.text + '」的等价条件与判定条件不一致：' + (eq.error || '存在差异'));
     }
   }

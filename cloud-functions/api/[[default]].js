@@ -354,7 +354,7 @@ function validatePathForLevel(level, word, path) {
     W: level.puzzle.width,
     H: level.puzzle.height,
     condition: C.wordCondition(level.puzzle, word),
-    wrap: level.puzzle.wrap,
+    wrap: C.wordWrap(level.puzzle, word),
     word: word.text,
     path: clean
   });

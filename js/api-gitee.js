@@ -316,7 +316,7 @@
       difficulty: level.puzzle.difficulty,
       width: level.puzzle.width,
       height: level.puzzle.height,
-      wrap: !!level.puzzle.wrap,
+      wrap: C.puzzleHasWrap(level.puzzle),
       categories: prefixCategories(level.puzzle),
       wordCount: level.wordCount,
       requiredCount: level.requiredCount,
@@ -472,7 +472,10 @@
       if (invalid > 0) errors.push('「' + word.text + '」有 ' + invalid + ' 条标答未通过校验。');
       const expr = answer.checks[word.id];
       if (expr) {
-        const eq = C.checkEquivalence(puzzle, expr, C.wordCondition(puzzle, word));
+        const eq = C.checkEquivalence(
+          { width: puzzle.width, height: puzzle.height, wrap: C.wordWrap(puzzle, word) },
+          expr, C.wordCondition(puzzle, word)
+        );
         if (!eq.ok) errors.push('「' + word.text + '」的等价条件与判定条件不一致：' + (eq.error || '存在差异'));
       }
     });
@@ -503,7 +506,7 @@
       W: level.puzzle.width,
       H: level.puzzle.height,
       condition: C.wordCondition(level.puzzle, word),
-      wrap: level.puzzle.wrap,
+      wrap: C.wordWrap(level.puzzle, word),
       word: word.text,
       path: clean
     });

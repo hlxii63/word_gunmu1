@@ -233,6 +233,11 @@
     const copy = C.deepClone(puzzle);
     copy.format = 'word-gunmu';
     copy.version = C.VERSION;
+    // 能否穿越边界只存在于每个单词上；旧关卡导出一律写成单词级字段。
+    delete copy.wrap;
+    (copy.words || []).forEach(word => {
+      if (typeof word.wrap !== 'boolean') word.wrap = false;
+    });
     return JSON.stringify(copy, null, 2);
   }
 

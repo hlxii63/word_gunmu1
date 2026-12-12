@@ -252,7 +252,8 @@
     p.words.forEach(w => {
       if ((validation.check.valid[w.id] || []).length >= w.repeat) completeWords++;
     });
-    const wrapHtml = p.wrap ? ' <span class="chip gold" style="height:19px;font-size:10px">穿越</span>' : '';
+    const anyWrap = C.puzzleHasWrap(p);
+    const wrapHtml = anyWrap ? ' <span class="chip gold" style="height:19px;font-size:10px">有单词可穿越</span>' : '';
     const selected = p.words.find(w => w.id === state.selectedWordId) || null;
     const selectedCond = selected ? C.wordCondition(p, selected) : null;
     els.statsStrip.innerHTML =
@@ -261,13 +262,15 @@
       '<span>标答 <strong>' + completeWords + ' / ' + p.words.length + ' 词</strong></span>' +
       (validation.invalid ? '<span style="color:var(--red)">失效 <strong style="color:var(--red)">' + validation.invalid + '</strong> 条</span>' : '') +
       '<span class="mono" style="color:var(--accent-strong)">' +
-        (selected ? UI.escapeHtml(selected.text + '：' + C.describeCondition(selectedCond)) : '每个单词独立条件') +
+        (selected
+          ? UI.escapeHtml(selected.text + '：' + C.describeCondition(selectedCond) + (C.wordWrap(p, selected) ? ' · 可穿越边界' : ''))
+          : '每个单词独立条件') +
       '</span>' + wrapHtml;
     els.boardSizeChip.textContent = p.width + ' × ' + p.height;
     els.boardFillChip.textContent = stats.filled + ' 格';
-    els.boardWrapChip.hidden = !p.wrap;
+    els.boardWrapChip.hidden = !anyWrap;
     els.condBtnText.textContent = selected
-      ? selected.text + ' · ' + C.describeCondition(selectedCond) + (p.wrap ? ' · 穿越' : '')
+      ? selected.text + ' · ' + C.describeCondition(selectedCond) + (C.wordWrap(p, selected) ? ' · 穿越' : '')
       : '先选单词';
     els.condBtn.disabled = !selected;
     els.footCond.textContent = '每个单词独立距离条件 · 选中单词后可修改';
@@ -348,8 +351,9 @@
     p.words.forEach(word => {
       const paths = state.answer.solutions[word.id] || [];
       const invalidSet = new Set((validation.invalid[word.id] || []).map(item => C.pathKey(item.path)));
+      const wrap = C.wordWrap(p, word);
       paths.forEach(path => {
-        const d = pathD(path);
+        const d = pathD(path, wrap);
         if (!d) return;
         const cls = ['line'];
         if (word.id === selected) {
@@ -367,7 +371,7 @@
       });
     });
     if (state.linePath.length > 1) {
-      const d = pathD(state.linePath);
+      const d = pathD(state.linePath, C.wordWrap(p, state.lineWordId));
       if (d) parts.push('<path class="line line-draft" d="' + d + '"></path>');
       state.linePath.forEach(([x, y], idx) => {
         parts.push('<circle class="line-dot" cx="' + (x + 0.5) + '" cy="' + (y + 0.5) + '" r="0.055"></circle>');
@@ -377,14 +381,14 @@
     return parts.join('');
   }
 
-  function pathD(path) {
+  function pathD(path, wrap) {
     if (!path || path.length < 2) return '';
     const p = state.puzzle;
     let d = '';
     for (let i = 0; i + 1 < path.length; i++) {
       const [x1, y1] = path[i];
       const [x2, y2] = path[i + 1];
-      const segs = C.lineSegments({ x: x1, y: y1 }, { x: x2, y: y2 }, p.width, p.height, p.wrap);
+      const segs = C.lineSegments({ x: x1, y: y1 }, { x: x2, y: y2 }, p.width, p.height, wrap);
       segs.forEach(s => {
         d += 'M' + round4(s.x1) + ' ' + round4(s.y1) + 'L' + round4(s.x2) + ' ' + round4(s.y2);
       });
@@ -458,7 +462,7 @@
     const pathRows = paths.map((path, pathIndex) => {
       const ok = C.validatePath({
         letters: p.letters, W: p.width, H: p.height,
-        condition, wrap: p.wrap, word: word.text, path
+        condition, wrap: C.wordWrap(p, word), word: word.text, path
       }).ok;
       if (ok) validCount++; else invalidCount++;
       return '<div class="solution-chip ' + (ok ? '' : 'invalid') + '">' +
@@ -487,6 +491,7 @@
           '<div class="' + (pct ? 'word-text' : 'word-text plain') + '"' + textStyle + '>' + UI.escapeHtml(word.text) + '</div>' +
           '<div class="word-meta">' +
             '<span class="chip ghost cond-chip" title="此单词的距离条件：' + UI.escapeHtml(C.describeCondition(condition)) + '">' + UI.escapeHtml(C.describeCondition(condition)) + '</span>' +
+            (C.wordWrap(p, word) ? '<span class="chip gold" title="这个单词可以穿越边界">穿越</span>' : '') +
             (word.repeat > 1 ? '<span class="chip gold">×' + word.repeat + '</span>' : '') +
             (invalidCount ? '<span class="chip red">' + invalidCount + ' 条失效</span>' : '') +
           '</div>' +
@@ -784,7 +789,7 @@
         if (!uses) return true;
         const ok = C.validatePath({
           letters: p.letters, W: p.width, H: p.height,
-          condition: C.wordCondition(p, word), wrap: p.wrap, word: word.text, path
+          condition: C.wordCondition(p, word), wrap: C.wordWrap(p, word), word: word.text, path
         }).ok;
         if (!ok) removed++;
         return ok;
@@ -840,7 +845,7 @@
     }
     if (state.linePath.length) {
       const [px, py] = state.linePath[state.linePath.length - 1];
-      const m = C.stepMetrics({ x: px, y: py }, { x, y }, p.width, p.height, p.wrap);
+      const m = C.stepMetrics({ x: px, y: py }, { x, y }, p.width, p.height, C.wordWrap(p, word));
       if (!C.evalCondition(C.wordCondition(p, word), m)) {
         UI.toast('第 ' + state.linePath.length + ' 步距离为 ' + C.formatDistance(m.n2) + '，不符合「' + word.text + '」的条件。', 'error', 3600);
         shakeCell(x, y);
@@ -849,7 +854,7 @@
       if (state.linePath.length >= 2) {
         const [ax, ay] = state.linePath[0];
         const [bx, by] = state.linePath[1];
-        const first = C.stepMetrics({ x: ax, y: ay }, { x: bx, y: by }, p.width, p.height, p.wrap);
+        const first = C.stepMetrics({ x: ax, y: ay }, { x: bx, y: by }, p.width, p.height, C.wordWrap(p, word));
         if (!C.sameDirection(first, m)) {
           UI.toast('连线必须是一条直线，不能在这里转弯。', 'error', 3200);
           shakeCell(x, y);
@@ -872,7 +877,7 @@
     const path = state.linePath.slice();
     const check = C.validatePath({
       letters: p.letters, W: p.width, H: p.height,
-      condition: C.wordCondition(p, word), wrap: p.wrap, word: word.text, path
+      condition: C.wordCondition(p, word), wrap: C.wordWrap(p, word), word: word.text, path
     });
     if (!check.ok) {
       UI.toast(check.errors[0].message, 'error', 4200);
@@ -937,7 +942,7 @@
       return;
     }
     const [px, py] = state.smart.cells[0];
-    const m = C.stepMetrics({ x: px, y: py }, { x, y }, state.puzzle.width, state.puzzle.height, state.puzzle.wrap);
+    const m = C.stepMetrics({ x: px, y: py }, { x, y }, state.puzzle.width, state.puzzle.height, C.wordWrap(state.puzzle, word));
     if (!C.evalCondition(C.wordCondition(state.puzzle, word), m)) {
       UI.toast('这两个格子的距离是 ' + C.formatDistance(m.n2) + '，不符合「' + word.text + '」的条件。', 'error', 3400);
       shakeCell(x, y);
@@ -952,10 +957,10 @@
       const p = state.puzzle;
       const existing = state.answer.solutions[word.id] || [];
       const condition = C.wordCondition(p, word);
-      const adjacency = getAdjacency(condition);
+      const adjacency = getAdjacency(condition, C.wordWrap(p, word));
       const res = C.findPaths({
         letters: p.letters, W: p.width, H: p.height,
-        condition, wrap: p.wrap, adjacency,
+        condition, wrap: C.wordWrap(p, word), adjacency,
         word: word.text, firstTwo: state.smart.cells,
         allowEmpty: true,
         excludePaths: existing,
@@ -985,7 +990,7 @@
       path.forEach(([cx, cy], index) => { filledLetters[cy * p.width + cx] = word.text[index]; });
       const check = C.validatePath({
         letters: filledLetters, W: p.width, H: p.height,
-        condition: C.wordCondition(p, word), wrap: p.wrap, word: word.text, path
+        condition: C.wordCondition(p, word), wrap: C.wordWrap(p, word), word: word.text, path
       });
       if (!check.ok) {
         state.smart.busy = false;
@@ -1304,7 +1309,7 @@
             } else {
               pushUndo('添加单词 ' + text);
               const condition = C.deepClone(templateWord ? C.wordCondition(state.puzzle, templateWord) : state.puzzle.condition);
-              const word = { id: C.newId('w'), text, category, repeat, condition };
+              const word = { id: C.newId('w'), text, category, repeat, wrap: false, condition };
               state.puzzle.words.push(word);
               state.selectedWordId = word.id;
               state.collapsedCategories.delete(category);
@@ -1391,7 +1396,7 @@
               const before = (state.answer.solutions[wordId] || []).length;
               state.answer.solutions[wordId] = (state.answer.solutions[wordId] || []).filter(path => C.validatePath({
                 letters: p.letters, W: p.width, H: p.height,
-                condition: C.wordCondition(p, word), wrap: p.wrap, word: word.text, path
+                condition: C.wordCondition(p, word), wrap: C.wordWrap(p, word), word: word.text, path
               }).ok);
               removed += before - state.answer.solutions[wordId].length;
               if (!state.answer.solutions[wordId].length) delete state.answer.solutions[wordId];
@@ -1554,7 +1559,7 @@
       checkSet: currentCheck && currentCheck.kind === 'set' ? currentCheck.setText : ''
     };
     const original = JSON.stringify(draft);
-    let wrapDraft = p.wrap;
+    let wrapDraft = C.wordWrap(p, word);
 
     const exprTemplates = [
       ['n', 'n'],
@@ -1591,10 +1596,6 @@
             '<button class="template-btn mono" type="button" data-tpl-expr="' + UI.escapeHtml(value) + '">' + UI.escapeHtml(label) + '</button>'
           ).join('') +
         '</div>' +
-        '<div class="btn-row" style="margin-top:11px">' +
-          '<label class="check"><input type="checkbox" id="wrapToggle" ' + (wrapDraft ? 'checked' : '') + '>' +
-            '<span>允许穿越边界 <small>整关共用，取绝对值最小的等价位移</small></span></label>' +
-        '</div>' +
       '</div>' +
       '<div class="cond-section">' +
         '<h3><span class="num">2</span>允许的集合</h3>' +
@@ -1607,6 +1608,12 @@
         '</div>' +
         '<div class="tiny muted mono" id="setCanon" style="margin-top:7px"></div>' +
       '</div>' +
+      '<div class="cond-section">' +
+        '<h3><span class="num">3</span>穿越边界</h3>' +
+        '<div class="desc">只对「<span class="mono">' + UI.escapeHtml(word.text) + '</span>」生效。开启后，相邻两格按环面计算距离，线可以从棋盘一边穿出、从对边继续，取<strong>绝对值最小</strong>的等价位移。</div>' +
+        '<label class="check"><input type="checkbox" id="wrapToggle" ' + (wrapDraft ? 'checked' : '') + '>' +
+          '<span>允许这个单词穿越边界</span></label>' +
+      '</div>' +
       '<div class="summary-box" id="condPreview"></div>' +
       '<ul class="warn-list" id="condWarnings"></ul>' +
       '<div class="cond-section">' +
@@ -1615,7 +1622,7 @@
         '<div class="offset-preview" id="offsetPreview"></div>' +
       '</div>' +
       '<div class="cond-section">' +
-        '<h3><span class="num">3</span>等价条件（内部校验，玩家不可见）</h3>' +
+        '<h3><span class="num">4</span>等价条件（内部校验，玩家不可见）</h3>' +
         '<div class="desc">可选。用同样的「表达式 ∈ 集合」再写一遍，系统会在所有可能位移上逐一比对，帮助检查条件写得对不对。</div>' +
         (legacyCheck
           ? '<div class="tiny muted mono" style="margin-bottom:7px">旧版布尔公式：' + UI.escapeHtml(legacyCheck) + '（应用后会被替换）</div>'
@@ -1864,11 +1871,11 @@
         }
         checkSpec = { expr: parsed.expr, set: parsed.setText };
       }
-      const changed = JSON.stringify(draft) !== original || wrapDraft !== p.wrap;
+      const changed = JSON.stringify(draft) !== original || wrapDraft !== C.wordWrap(p, word);
       if (!changed) return true;
       pushUndo('修改「' + word.text + '」的条件');
       word.condition = { expr: cond.expr, set: C.formatSet(cond.set) };
-      state.puzzle.wrap = wrapDraft;
+      word.wrap = wrapDraft;
       if (!state.answer.checks) state.answer.checks = {};
       if (checkSpec) state.answer.checks[word.id] = checkSpec;
       else delete state.answer.checks[word.id];
@@ -1912,10 +1919,10 @@
     }).join('') || '<div class="muted small">还没有单词。</div>';
     const body =
       '<div class="summary-box"><span class="label">距离条件</span>' +
-        '每个单词独立设置 · 只枚举直线连法' + (p.wrap ? ' · 可穿越边界' : '') +
+        '每个单词独立设置 · 只枚举直线连法' + (C.puzzleHasWrap(p) ? ' · 部分单词可穿越边界' : '') +
       '</div>' +
       '<div class="btn-row" style="gap:5px;margin-top:8px">' +
-        p.words.map(w => '<span class="chip ghost">' + UI.escapeHtml(w.text) + ' · ' + UI.escapeHtml(C.describeCondition(C.wordCondition(p, w))) + '</span>').join('') +
+        p.words.map(w => '<span class="chip ghost">' + UI.escapeHtml(w.text) + ' · ' + UI.escapeHtml(C.describeCondition(C.wordCondition(p, w))) + (C.wordWrap(p, w) ? ' · 穿越' : '') + '</span>').join('') +
       '</div>' +
       '<div class="btn-row" style="margin:12px 0">' +
         '<button class="btn btn-primary btn-sm" type="button" data-solve-act="run">' + UI.icon('refresh', 15) + '重新求解</button>' +
@@ -2007,7 +2014,10 @@
             const word = p.words.find(w => w.id === equiv.dataset.equivWord);
             if (!word) return;
             const expr = C.answerCheck(state.answer, word.id);
-            const result = C.checkEquivalence(p, expr, C.wordCondition(p, word));
+            const result = C.checkEquivalence(
+              { width: p.width, height: p.height, wrap: C.wordWrap(p, word) },
+              expr, C.wordCondition(p, word)
+            );
             const host = bodyEl.querySelector('[data-equiv-out="' + word.id + '"]');
             if (!host) return;
             if (result.ok) {
@@ -2062,10 +2072,10 @@
       for (const word of p.words) {
         const stored = state.answer.solutions[word.id] || [];
         const condition = C.wordCondition(p, word);
-        const adjacency = getAdjacency(condition);
+        const adjacency = getAdjacency(condition, C.wordWrap(p, word));
         const res = C.findPaths({
           letters: p.letters, W: p.width, H: p.height,
-          condition, wrap: p.wrap, adjacency,
+          condition, wrap: C.wordWrap(p, word), adjacency,
           word: word.text,
           excludePaths: stored,
           limit: 24, maxNodes: 130000, timeMs: 320
@@ -2265,13 +2275,14 @@
     if (state.adjacencyCache) state.adjacencyCache.clear();
   }
 
-  function getAdjacency(condition) {
+  function getAdjacency(condition, wrap) {
     const p = state.puzzle;
     const cond = C.normalizeCondition(condition || p.condition);
-    const key = p.width + 'x' + p.height + ':' + (p.wrap ? 1 : 0) + ':' + JSON.stringify(cond);
+    const wrapped = !!wrap;
+    const key = p.width + 'x' + p.height + ':' + (wrapped ? 1 : 0) + ':' + JSON.stringify(cond);
     if (!state.adjacencyCache) state.adjacencyCache = new Map();
     if (!state.adjacencyCache.has(key)) {
-      state.adjacencyCache.set(key, C.buildAdjacency(p.letters, p.width, p.height, cond, p.wrap));
+      state.adjacencyCache.set(key, C.buildAdjacency(p.letters, p.width, p.height, cond, wrapped));
     }
     return state.adjacencyCache.get(key);
   }

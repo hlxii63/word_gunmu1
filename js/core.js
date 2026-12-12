@@ -1192,6 +1192,21 @@
     );
   }
 
+  /**
+   * 取某个单词自己的「能否穿越边界」设置。旧数据把关卡级 wrap 迁移到每个单词。
+   */
+  function wordWrap(puzzle, wordOrId) {
+    const word = typeof wordOrId === 'string'
+      ? ((puzzle && puzzle.words) || []).find(w => w.id === wordOrId)
+      : wordOrId;
+    if (word && typeof word.wrap === 'boolean') return word.wrap;
+    return !!(puzzle && puzzle.wrap);
+  }
+
+  function puzzleHasWrap(puzzle) {
+    return ((puzzle && puzzle.words) || []).some(word => wordWrap(puzzle, word));
+  }
+
   function categoryName(word) {
     return String((word && word.category) || '').trim().slice(0, 24);
   }
@@ -1293,7 +1308,6 @@
       difficulty: 3,
       width: W,
       height: H,
-      wrap: false,
       condition: defaultCondition(),
       letters: emptyLetters(W, H),
       words: [],
@@ -1309,6 +1323,8 @@
     const now = nowIso();
     const meta = Object.assign({}, input.meta || {});
     const legacyCondition = normalizeCondition(input.condition);
+    // 旧版本只有一个「整关能否穿越边界」的开关；读入时迁移到每个单词。
+    const legacyWrap = !!input.wrap || !!(input.condition && input.condition.wrap);
     const puzzle = {
       format: 'word-gunmu',
       version: VERSION,
@@ -1317,7 +1333,6 @@
       difficulty: clamp(Number(input.difficulty) || 1, 1, 10),
       width: W,
       height: H,
-      wrap: !!input.wrap || !!(input.condition && input.condition.wrap),
       // 顶层 condition 仅用于兼容旧数据；每个单词自己保存一份条件。
       condition: legacyCondition,
       letters: normalizeLetters(input.letters, W, H),
@@ -1343,6 +1358,8 @@
         text,
         category: String(w.category == null ? '' : w.category).trim().slice(0, 24),
         repeat: clamp(Math.round(Number(w.repeat) || 1), 1, 30),
+        // 能否穿越边界是每个单词自己的设置；旧数据沿用整关开关的值。
+        wrap: w.wrap === undefined || w.wrap === null ? legacyWrap : !!w.wrap,
         condition: normalizeCondition(w.condition || legacyCondition)
       });
     });
@@ -1722,7 +1739,7 @@
       list.forEach(path => {
         const res = validatePath({
           letters: puzzle.letters, W: puzzle.width, H: puzzle.height,
-          condition: wordCondition(puzzle, word), wrap: puzzle.wrap,
+          condition: wordCondition(puzzle, word), wrap: wordWrap(puzzle, word),
           word: word.text, path
         });
         if (res.ok) out.valid[word.id].push(path);
@@ -1892,7 +1909,7 @@
     for (const word of words) {
       const res = findPaths({
         letters: puzzle.letters, W: puzzle.width, H: puzzle.height,
-        condition: wordCondition(puzzle, word), wrap: puzzle.wrap,
+        condition: wordCondition(puzzle, word), wrap: wordWrap(puzzle, word),
         word: word.text,
         limit: 1,
         maxNodes: 80000,
@@ -1953,7 +1970,7 @@
     conditionIsPermissive, conditionWarnings, parseSet, formatSet, setContains,
     normalizeSet, setUnion, setIntersect, setIsEmpty, setIsAll, fmtSetNum,
     normalizeCheck, checkText,
-    wordCondition, categoryName, categoriesInOrder, groupWordsByCategory, answerCheck,
+    wordCondition, wordWrap, puzzleHasWrap, categoryName, categoriesInOrder, groupWordsByCategory, answerCheck,
     emptyLetters, normalizeLetters, newPuzzle, normalizePuzzle,
     normalizeAnswer, emptyAnswer, totalRequired, puzzleStats,
     buildAdjacency, buildCellGrid, findPaths, validatePath, validateSolutions,

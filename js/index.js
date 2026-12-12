@@ -133,6 +133,9 @@
     } else {
       statusText = '尚未录入标答';
     }
+    const wrapCount = p.words.filter(w => C.wordWrap(p, w)).length;
+    const anyWrap = wrapCount > 0;
+    const wrapLabel = wrapCount === p.words.length ? '穿越' : '部分穿越';
     const answerBtn = info.validPaths > 0
       ? '<button class="icon-btn" type="button" title="导出答案 JSON" aria-label="导出答案 JSON" data-act="export-answer" data-id="' + UI.escapeHtml(p.id) + '">' +
         UI.icon('flag', 16) + '</button>'
@@ -140,7 +143,7 @@
     return '<article class="level-card">' +
       '<div class="level-card-top">' +
         '<div style="min-width:0">' +
-          '<div class="level-name">' + UI.escapeHtml(p.name) + (p.wrap ? '<span class="wrap-star" title="可穿越边界">*</span>' : '') + '</div>' +
+          '<div class="level-name">' + UI.escapeHtml(p.name) + (anyWrap ? '<span class="wrap-star" title="有单词可以穿越边界">*</span>' : '') + '</div>' +
           '<div class="meta-line" style="margin-top:6px">' +
             '<span>' + p.width + ' × ' + p.height + '</span><span class="dot"></span>' +
             '<span>' + words.length + ' 个单词</span><span class="dot"></span>' +
@@ -151,7 +154,7 @@
       '</div>' +
       '<div class="level-words">' + (wordChips || '<span class="muted small">点击编辑添加单词</span>') + '</div>' +
       '<div class="level-rule">' + UI.icon('target', 14) + '<span class="mono">' + UI.escapeHtml(rule) + '</span>' +
-        (p.wrap ? '<span class="chip gold" style="height:21px;font-size:10px">穿越</span>' : '') +
+        (anyWrap ? '<span class="chip gold" style="height:21px;font-size:10px">' + wrapLabel + '</span>' : '') +
       '</div>' +
       '<div class="level-foot">' +
         '<span class="level-status ' + statusClass + '"><span class="badge-dot"></span>' + UI.escapeHtml(statusText) + '</span>' +
@@ -191,10 +194,6 @@
         '<div class="field"><label for="newH">行数（y）</label><input class="input" id="newH" type="number" min="3" max="16" value="6" inputmode="numeric"></div>' +
         '<div class="field"><label for="newDiff">预估难度</label><input class="input" id="newDiff" type="number" min="1" max="10" value="3" inputmode="numeric"></div>' +
       '</div>' +
-      '<label class="check" style="margin-top:2px">' +
-        '<input type="checkbox" id="newWrap">' +
-        '<span>允许穿越边界 <small>连线从棋盘一边穿出、从对边继续。会在线索名称旁标记 *。</small></span>' +
-      '</label>' +
       '<div class="callout callout-info">' + UI.icon('info', 17) +
         '<span>创建后可以先放字母、再加单词。棋盘尺寸最大 16 × 16；标答需要之后逐条录入。</span>' +
       '</div>';
@@ -213,8 +212,7 @@
             const width = Math.max(3, Math.min(16, Math.round(Number(ctx.body.querySelector('#newW').value) || 6)));
             const height = Math.max(3, Math.min(16, Math.round(Number(ctx.body.querySelector('#newH').value) || 6)));
             const difficulty = Math.max(1, Math.min(10, Math.round(Number(ctx.body.querySelector('#newDiff').value) || 3)));
-            const wrap = ctx.body.querySelector('#newWrap').checked;
-            const puzzle = C.newPuzzle({ name, width, height, difficulty, wrap });
+            const puzzle = C.newPuzzle({ name, width, height, difficulty });
             const saved = S.savePuzzle(puzzle);
             if (!saved.ok) UI.toast('本地存储空间不足，关卡可能无法保留。', 'warn', 5000);
             location.href = 'editor.html?id=' + encodeURIComponent(puzzle.id);

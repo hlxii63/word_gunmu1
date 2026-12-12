@@ -406,7 +406,7 @@
         if (!Array.isArray(path)) return;
         const check = C.validatePath({
           letters: state.puzzle.letters, W: state.puzzle.width, H: state.puzzle.height,
-          condition: C.wordCondition(state.puzzle, word), wrap: state.puzzle.wrap,
+          condition: C.wordCondition(state.puzzle, word), wrap: C.wordWrap(state.puzzle, word),
           word: word.text, path
         });
         if (!check.ok) return;
@@ -445,7 +445,7 @@
         if (!Array.isArray(path)) return;
         const check = C.validatePath({
           letters: state.puzzle.letters, W: state.puzzle.width, H: state.puzzle.height,
-          condition: C.wordCondition(state.puzzle, word), wrap: state.puzzle.wrap,
+          condition: C.wordCondition(state.puzzle, word), wrap: C.wordWrap(state.puzzle, word),
           word: word.text, path
         });
         if (!check.ok) return;
@@ -519,7 +519,10 @@
 
   function renderHead() {
     const p = state.puzzle;
-    els.title.innerHTML = UI.escapeHtml(p.name) + (p.wrap ? '<span class="wrap-star" title="可穿越边界">*</span>' : '');
+    const wrapCount = p.words.filter(w => C.wordWrap(p, w)).length;
+    const anyWrap = wrapCount > 0;
+    const wrapChip = wrapCount === p.words.length ? '可穿越边界' : '部分单词可穿越';
+    els.title.innerHTML = UI.escapeHtml(p.name) + (anyWrap ? '<span class="wrap-star" title="有单词可以穿越边界">*</span>' : '');
     const categories = C.categoriesInOrder(p);
     els.meta.innerHTML =
       '<span class="chip accent">难度 ' + (Number.isInteger(p.difficulty) ? p.difficulty : Number(p.difficulty).toFixed(1)) + '</span>' +
@@ -527,12 +530,12 @@
       '<span class="chip">' + p.words.length + ' 个单词</span>' +
       (state.community ? '<span class="chip accent">共享进度</span>' : '') +
       (state.community ? '<a class="chip ghost" href="player.html?id=' + encodeURIComponent(state.community.author.id) + '">作者 ' + UI.escapeHtml(state.community.author.displayName) + '</a>' : '') +
-      (p.wrap ? '<span class="chip gold">' + UI.icon('refresh', 12) + '可穿越边界</span>' : '') +
+      (anyWrap ? '<span class="chip gold">' + UI.icon('refresh', 12) + wrapChip + '</span>' : '') +
       categories.slice(0, 3).map(c => '<span class="chip ghost">' + UI.escapeHtml(c) + '</span>').join('');
     els.condText.innerHTML = '每个单词有<strong>各自的距离条件</strong>，选中单词后会显示在这里。';
     els.condExtra.innerHTML =
       '<span class="chip accent">必须连成直线</span>' +
-      (p.wrap ? '<span class="chip gold">边界可穿越 *</span>' : '') +
+      (anyWrap ? '<span class="chip gold">' + (wrapCount === p.words.length ? '边界可穿越 *' : '部分单词可穿越 *') + '</span>' : '') +
       '<span class="chip ghost">n = √(Δx² + Δy²)</span>';
     els.boardSizeChip.textContent = p.width + ' × ' + p.height;
     updateProgressChips();
@@ -608,14 +611,14 @@
     }
   }
 
-  function pathD(path) {
+  function pathD(path, wrap) {
     if (!path || path.length < 2) return '';
     const p = state.puzzle;
     let d = '';
     for (let i = 0; i + 1 < path.length; i++) {
       const [x1, y1] = path[i];
       const [x2, y2] = path[i + 1];
-      const segs = C.lineSegments({ x: x1, y: y1 }, { x: x2, y: y2 }, p.width, p.height, p.wrap);
+      const segs = C.lineSegments({ x: x1, y: y1 }, { x: x2, y: y2 }, p.width, p.height, wrap);
       segs.forEach(s => {
         d += 'M' + r4(s.x1) + ' ' + r4(s.y1) + 'L' + r4(s.x2) + ' ' + r4(s.y2);
       });
@@ -629,8 +632,10 @@
     const p = state.puzzle;
     const parts = [];
     Object.keys(state.found).forEach(wordId => {
+      const word = wordById(wordId);
+      const wrap = word ? C.wordWrap(p, word) : false;
       (state.found[wordId] || []).forEach(path => {
-        const d = pathD(path);
+        const d = pathD(path, wrap);
         if (!d) return;
         const key = C.pathKey(path);
         const animate = key === state.lastFoundKey;
@@ -642,8 +647,10 @@
     if (state.answerVisible && state.answers && state.answers.solutions) {
       Object.keys(state.answers.solutions).forEach(wordId => {
         const foundKeys = new Set((state.found[wordId] || []).map(path => C.pathKey(path)));
+        const answerWord = wordById(wordId);
+        const answerWrap = answerWord ? C.wordWrap(p, answerWord) : false;
         (state.answers.solutions[wordId] || []).forEach(path => {
-          const d = pathD(path);
+          const d = pathD(path, answerWrap);
           if (!d) return;
           const selected = state.answerWordId === wordId;
           const found = foundKeys.has(C.pathKey(path));
@@ -653,7 +660,7 @@
       });
     }
     if (state.draft.length > 1) {
-      const d = pathD(state.draft);
+      const d = pathD(state.draft, C.wordWrap(p, state.selectedWordId));
       if (d) parts.push('<path class="line line-draft" d="' + d + '"></path>');
       state.draft.forEach(([x, y]) => {
         parts.push('<circle class="line-dot" cx="' + (x + 0.5) + '" cy="' + (y + 0.5) + '" r=".05"></circle>');
@@ -663,14 +670,14 @@
       const segs = C.lineSegments(
         { x: state.badStep.from[0], y: state.badStep.from[1] },
         { x: state.badStep.to[0], y: state.badStep.to[1] },
-        p.width, p.height, p.wrap
+        p.width, p.height, C.wordWrap(p, state.selectedWordId)
       );
       let d = '';
       segs.forEach(s => { d += 'M' + r4(s.x1) + ' ' + r4(s.y1) + 'L' + r4(s.x2) + ' ' + r4(s.y2); });
       if (d) parts.push('<path class="line line-bad" d="' + d + '"></path>');
     }
     if (state.demo) {
-      const d = pathD(state.demo.path);
+      const d = pathD(state.demo.path, C.wordWrap(p, state.demo.word));
       if (d) {
         parts.push('<path class="line line-demo line-animate" pathLength="1" style="--len:1;animation-duration:2.4s" d="' + d + '"></path>');
         state.demo.path.forEach(([x, y]) => {
@@ -721,6 +728,7 @@
               '<div class="' + (wordPct ? 'word-text' : 'word-text plain') + '"' + textStyle + '>' + UI.escapeHtml(word.text) + '</div>' +
               '<div class="word-meta">' +
                 '<span class="chip ghost cond-chip" title="此单词的距离条件">' + UI.escapeHtml(C.describeCondition(C.wordCondition(p, word))) + '</span>' +
+                (C.wordWrap(p, word) ? '<span class="chip gold" title="这个单词可以穿越边界">穿越</span>' : '') +
                 (word.repeat > 1 ? '<span class="chip gold">需找 ' + word.repeat + ' 次</span>' : '') +
                 globalChip +
                 answerChip +
@@ -764,7 +772,8 @@
       return;
     }
     els.condText.innerHTML = '「<strong>' + UI.escapeHtml(word.text) + '</strong>」每步距离需满足 ' +
-      '<span class="mono">' + UI.escapeHtml(C.describeCondition(C.wordCondition(state.puzzle, word))) + '</span>';
+      '<span class="mono">' + UI.escapeHtml(C.describeCondition(C.wordCondition(state.puzzle, word))) + '</span>' +
+      (C.wordWrap(state.puzzle, word) ? '，<span class="chip gold" style="height:19px;font-size:10px">可穿越边界</span>' : '');
   }
 
   function renderTarget() {
@@ -880,14 +889,15 @@
       return;
     }
     if (state.draft.length >= 2) {
+      const draftWrap = C.wordWrap(p, word);
       const first = C.stepMetrics(
         { x: state.draft[0][0], y: state.draft[0][1] },
         { x: state.draft[1][0], y: state.draft[1][1] },
-        p.width, p.height, p.wrap
+        p.width, p.height, draftWrap
       );
       const next = C.stepMetrics(
         { x: state.draft[state.draft.length - 1][0], y: state.draft[state.draft.length - 1][1] },
-        { x, y }, p.width, p.height, p.wrap
+        { x, y }, p.width, p.height, draftWrap
       );
       if (!C.sameDirection(first, next)) {
         UI.toast('一条单词必须连成直线，不能在这里转弯。', 'error', 3000);
@@ -918,7 +928,7 @@
       W: state.puzzle.width,
       H: state.puzzle.height,
       condition: C.wordCondition(state.puzzle, word),
-      wrap: state.puzzle.wrap,
+      wrap: C.wordWrap(state.puzzle, word),
       word: word.text,
       path: state.draft
     });
@@ -1336,6 +1346,7 @@
 
   function openLettersModal() {
     const p = state.puzzle;
+    const wrapCount = p.words.filter(w => C.wordWrap(p, w)).length;
     const counts = {};
     for (let i = 0; i < 26; i++) counts[String.fromCharCode(65 + i)] = 0;
     let blanks = 0;
@@ -1350,7 +1361,7 @@
       '<div class="summary-box" style="margin-bottom:14px">' +
         '<span class="label">棋盘</span>' +
         p.width + ' × ' + p.height + ' 格 · 已填 ' + (p.width * p.height - blanks) + ' 格' +
-        (p.wrap ? ' · 可穿越边界' : '') +
+        (wrapCount === p.words.length && wrapCount ? ' · 可穿越边界' : wrapCount ? ' · 部分单词可穿越边界' : '') +
       '</div>' +
       '<div class="field" style="margin-bottom:12px">' +
         '<span class="field-label">各词距离条件</span>' +

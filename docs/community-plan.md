@@ -37,7 +37,7 @@
 
 ### levels
 - `id`、`author_id`、`title`、`description`
-- `difficulty`、`width`、`height`、`wrap`
+- `difficulty`、`width`、`height`、`words[].wrap`
 - `categories`（JSON，分类顺序）
 - `words`（JSON：文本、分类、出现次数、每词条件；不含答案）
 - `letters`（JSON，按行优先）
@@ -115,7 +115,7 @@
 
 ### 关卡搜索
 - 关键词：标题、单词文本、作者名。
-- 筛选：分类、难度区间、棋盘尺寸、是否穿越、单词数、是否已通关、排序（最新/最热/最难/最多词）。
+- 筛选：分类、难度区间、棋盘尺寸、是否含穿越单词、单词数、是否已通关、排序（最新/最热/最难/最多词）。
 - 分页：游标分页，默认 20 条。
 - 索引：`levels(status, published_at)`、`levels(difficulty)`、全文索引（标题/单词）。
 

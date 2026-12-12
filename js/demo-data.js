@@ -12,7 +12,6 @@
         "difficulty": 1,
         "width": 5,
         "height": 5,
-        "wrap": false,
         "condition": {
           "expr": "n",
           "set": "{1}"
@@ -53,7 +52,8 @@
             "condition": {
               "expr": "n",
               "set": "{1}"
-            }
+            },
+            "wrap": false
           },
           {
             "id": "w2",
@@ -63,7 +63,8 @@
             "condition": {
               "expr": "n",
               "set": "{1}"
-            }
+            },
+            "wrap": false
           },
           {
             "id": "w3",
@@ -73,7 +74,8 @@
             "condition": {
               "expr": "n",
               "set": "{1}"
-            }
+            },
+            "wrap": false
           },
           {
             "id": "w4",
@@ -83,7 +85,8 @@
             "condition": {
               "expr": "n",
               "set": "{1}"
-            }
+            },
+            "wrap": false
           },
           {
             "id": "w5",
@@ -93,7 +96,8 @@
             "condition": {
               "expr": "n",
               "set": "{1}"
-            }
+            },
+            "wrap": false
           }
         ],
         "meta": {
@@ -225,7 +229,6 @@
         "difficulty": 5,
         "width": 6,
         "height": 6,
-        "wrap": true,
         "condition": {
           "expr": "n2",
           "set": "{5}"
@@ -277,7 +280,8 @@
             "condition": {
               "expr": "n2",
               "set": "{5}"
-            }
+            },
+            "wrap": true
           },
           {
             "id": "w2",
@@ -287,7 +291,8 @@
             "condition": {
               "expr": "n2",
               "set": "{5}"
-            }
+            },
+            "wrap": true
           },
           {
             "id": "w3",
@@ -297,7 +302,8 @@
             "condition": {
               "expr": "n2",
               "set": "{5}"
-            }
+            },
+            "wrap": true
           },
           {
             "id": "w4",
@@ -307,7 +313,8 @@
             "condition": {
               "expr": "n2",
               "set": "{5}"
-            }
+            },
+            "wrap": true
           },
           {
             "id": "w5",
@@ -317,7 +324,8 @@
             "condition": {
               "expr": "n2",
               "set": "{5}"
-            }
+            },
+            "wrap": true
           }
         ],
         "meta": {
