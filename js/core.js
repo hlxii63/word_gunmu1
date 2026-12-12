@@ -1064,9 +1064,15 @@
     };
   }
 
+  const SUP_DIGITS = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹' };
+
   function exprLabel(expr) {
     const e = String(expr == null ? 'n' : expr).trim() || 'n';
-    return /^[A-Za-z_][A-Za-z0-9_]*$/.test(e) ? e : '（' + e + '）';
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(e)) return e;
+    // 简单幂写成上标，n ^ 2 / n ** 2 都显示成 n²。
+    const power = /^([A-Za-z_][A-Za-z0-9_]*)\s*(?:\^|\*\*)\s*(\d+)$/.exec(e);
+    if (power) return power[1] + power[2].split('').map(d => SUP_DIGITS[d] || d).join('');
+    return '（' + e + '）';
   }
 
   function conditionValue(cond, vars) {

@@ -262,7 +262,8 @@ test('取值表达式支持加减乘除与指数', () => {
   assert.strictEqual(ev('sqrt(n ^ 2)'), 3);
   const cond = C.normalizeCondition({ expr: 'n ^ 2', set: '{9, 16}' });
   assert.strictEqual(C.evalCondition(cond, vars), true);
-  assert.ok(/∈ \{9, 16\}/.test(C.describeCondition(cond)));
+  assert.strictEqual(C.describeCondition(cond), 'n² ∈ {9, 16}');
+  assert.strictEqual(C.describeCondition(C.normalizeCondition({ expr: 'n ** 3', set: '[8, 27]' })), 'n³ ∈ [8, 27]');
   assert.deepStrictEqual(JSON.parse(JSON.stringify(cond)), { expr: 'n ^ 2', set: '{9, 16}' });
 });
 
