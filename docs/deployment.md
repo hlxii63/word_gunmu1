@@ -4,26 +4,31 @@
 
 - 仓库：<https://gitee.com/hlxii63/word_gunmu>
 - 平台：腾讯云 EdgeOne Makers（原 EdgeOne Pages）
-- 项目 ID：`makers-ltx2g5w0tvv2`
-- 默认域名：<https://word-gunmu.edgeone.run>
-- 代码源：Gitee `master` 分支，推送后自动构建部署
+- 海外项目：`makers-ltx2g5w0tvv2`，默认域名 <https://word-gunmu.edgeone.run>，区域 global，自动跟随 Gitee 推送部署
+- 大陆项目：`makers-tlhgrdwceuvg`，默认域名 <https://word-gunmu-cn.zh-cn.edgeone.cool>，区域 mainland，需手动触发部署
+- 代码源：Gitee `master` 分支
 - 后端：`cloud-functions/api/[[default]].js`
 - 持久化：EdgeOne Blob（命名空间 `wordgunmu`）
 
-### 默认域名的 401 限制
+### 默认域名只有 3 小时预览链接
 
-`word-gunmu.edgeone.run` 是平台默认域名。根据 EdgeOne 的规则：
+平台已经不提供长期可用的默认域名。实测（2026-12，两个项目分别部署 `3a3306b`）：
 
-- **非中国大陆网络**可以直接访问默认域名。
-- **中国大陆网络**访问默认域名必须带 `?eo_token=...&eo_time=...` 的限时预览参数，链接有效期约 3 小时；直接打开会返回 `401 eo_time missing`。
-- 这个限制不是项目配置错误，也不是 Gitee / 函数的问题。
+| 项目 | 默认域名 | 直接访问 |
+| --- | --- | --- |
+| 海外（global） | `word-gunmu.edgeone.run` | `401 eo_time missing` |
+| 大陆（mainland） | `word-gunmu-cn.zh-cn.edgeone.cool` | `401 eo_time missing` |
 
-要获得长期可访问的地址，需要二选一：
+- 默认域名只接受带 `?eo_time=...&eo_token=...` 的限时预览链接，有效期约 3 小时；直接打开一律 401，国内外都一样。
+- 控制台「预览」按钮会生成这种链接；这是平台规则，不是项目配置或函数的问题。
+- `DescribePagesEncipherToken` 能取到 `Token` / `Timestamp`，但把这两个值原样拼进 `eo_time` / `eo_token` 会返回 `wrong token`，说明链接里的校验值不是直接取这个接口，不能靠脚本自造。
 
-1. **绑定自定义域名**（推荐）
-   - 项目加速区域是“全球可用区”或“中国大陆可用区”时，域名必须完成 ICP 备案。
-   - 项目加速区域是“全球可用区（不含中国大陆）”时，绑定自定义域名不需要备案，但中国大陆访问速度取决于跨境线路。
-2. **继续使用控制台的“预览”按钮**生成 3 小时链接，仅适合临时测试。
+要获得长期可访问的地址，只能**绑定自定义域名**：
+
+- 项目加速区域选 **global / overseas**：自定义域名**不需要 ICP 备案**，中国大陆访客走跨境线路，能用但速度一般。
+- 项目加速区域含 **mainland**：加速快，但域名必须完成 ICP 备案。
+
+绑定流程：`CreatePagesZoneCustomDomain`（或控制台域名管理）→ 按提示加 CNAME → 等归属验证和免费证书签发。域名在腾讯云 DNSPod 时，解析记录也可以通过 API 一起加。
 
 ## EdgeOne 项目配置
 
@@ -52,7 +57,7 @@ package.json
 {
   "installCommand": "npm install --omit=dev",
   "cloudFunctions": {
-    "nodejs": { "maxDuration": 60 }
+    "maxDuration": 60
   }
 }
 ```
@@ -138,7 +143,7 @@ python3 -m http.server 8080
 
 ### 默认域名打开 401
 
-见上文“默认域名的 401 限制”。这是平台对默认域名的中国大陆访问限制，不是代码错误。
+见上文「默认域名只有 3 小时预览链接」。默认域名现在只发 3 小时预览链接，直接访问一律 401，不是代码错误。临时自测就去控制台点「预览」；长期分享必须绑自定义域名。
 
 ### 想改用 PostgreSQL
 
