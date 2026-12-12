@@ -1718,3 +1718,37 @@ body.modal-open { overflow: hidden; }
 
 /* 兼容：新页面使用 .hidden 作为 hidden 属性的显式类 */
 .hidden { display: none !important; }
+
+/* 纯静态版提示条（GitHub Pages / 本机静态服务器） */
+.static-banner {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  padding: 9px 16px;
+  background: var(--gold-soft);
+  border-bottom: 1px solid rgba(168, 107, 24, .22);
+  color: #6b4a13;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.static-banner-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--gold);
+  flex: none;
+}
+.static-banner-text { flex: 1 1 240px; min-width: 0; }
+.static-banner-links { display: flex; gap: 10px; flex: none; }
+.static-banner-links a {
+  color: #6b4a13;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.static-banner-links a:hover { color: var(--ink); }
+@media (max-width: 520px) {
+  .static-banner { padding: 8px 12px; font-size: 12px; }
+  .static-banner-links { flex: 1 1 100%; padding-left: 16px; }
+}

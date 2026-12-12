@@ -11,10 +11,30 @@
 
   async function boot() {
     nextUrl = safeNext(UI.getParam('next'));
+    const host = await WGHost.probe();
+    if (host.static) { renderStatic(host); return; }
     me = await API.me(true);
     bind();
     if (me) renderSignedIn();
     else renderForms('login');
+  }
+
+  function renderStatic(host) {
+    WGHost.banner();
+    document.getElementById('authTabs').classList.add('hidden');
+    document.getElementById('loginForm').classList.add('hidden');
+    document.getElementById('registerForm').classList.add('hidden');
+    document.getElementById('signedIn').classList.add('hidden');
+    document.getElementById('signedInActions').classList.add('hidden');
+    document.getElementById('accountTitle').textContent = '纯静态版没有账号';
+    document.getElementById('accountSub').textContent = '当前托管环境（如 GitHub Pages）只有静态文件，没有后端，所以注册、登录和社区进度都用不了。';
+    const status = document.getElementById('accountStatus');
+    status.className = 'account-status';
+    status.innerHTML = '本机关卡库、编辑器和试玩不依赖账号，可以直接使用。' +
+      (host && host.reason ? '（' + UI.escapeHtml(host.reason) + '）' : '') +
+      '<div class="btn-row" style="margin-top:12px"><a class="btn btn-primary" href="index.html">进入本机关卡库</a>' +
+      '<a class="btn btn-ghost" href="editor.html">出题</a></div>';
+    status.classList.remove('hidden');
   }
 
   function safeNext(value) {

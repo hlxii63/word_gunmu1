@@ -67,7 +67,9 @@
 
 首次请求任何一个 `/api/*` 接口时会自动创建 `hlxii63`（角色 `developer`，状态 `active`）。当前版本没有专门的改密页面；如需更换密码，可在后续版本加入。修改环境变量后必须重新部署才会生效。
 
-其他可选托管：Netlify Drop、Cloudflare Pages、GitHub Pages、自有服务器。纯静态页面不需要构建；但社区账号、上传、共享进度和标答对照依赖 EdgeOne Cloud Functions + Blob，换到纯静态托管会退化为本机模式。
+其他可选托管：Netlify Drop、Cloudflare Pages、自有服务器。纯静态页面不需要构建；但社区账号、上传、共享进度和标答对照依赖 EdgeOne Cloud Functions + Blob，换到纯静态托管会退化为本机模式（页面会显示「纯静态版」提示，`js/host.js` 自动探测）。
+
+**GitHub Pages（免费、长期可打开）**：仓库根目录带 `.nojekyll`，把仓库导入 GitHub 后，在 Settings → Pages 选 `master` 分支 `/ (root)` 即可，地址形如 `https://<用户名>.github.io/word_gunmu/`。它只提供本机功能，社区页面会显示「纯静态版」说明。详细步骤见 [docs/deployment.md](docs/deployment.md)。
 
 ### 本地运行
 
@@ -257,7 +259,7 @@ npm test
 - 暂未实现：邮箱验证、找回密码、评论、点赞、举报、协作房间、关卡更新版本。
 - 开发者后台不能查看别人的标答；这是有意的权限边界。
 - 求解器对超大棋盘和长单词做了节点 / 时间上限；极端情况下会提示“搜索已达上限”。
-- Gitee Pages 已停服；静态托管可继续使用 EdgeOne、Netlify、Cloudflare Pages 等。
+- Gitee Pages 已停服；免费长期可用的静态托管推荐 GitHub Pages（只有本机功能，社区页面显示「纯静态版」），社区功能需要 EdgeOne + 自定义域名，详见 [docs/deployment.md](docs/deployment.md)。
 
 ## 社区实现说明
 

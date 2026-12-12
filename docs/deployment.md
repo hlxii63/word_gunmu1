@@ -99,6 +99,49 @@ package.json
 - 用普通玩家访问 `/api/levels/<id>/answers`，应返回 403。
 - 手机宽度下社区卡片、后台行、试玩棋盘不横向溢出。
 
+## GitHub Pages（纯静态版）
+
+如果只想要一个**长期、免费、能直接打开**的网址，可以把这个仓库发布到 GitHub Pages。它只有静态文件，所以社区功能会关闭：
+
+| 功能 | GitHub Pages |
+| --- | --- |
+| 首页 / 本机关卡库 | ✅ |
+| 出题编辑器、导入导出 | ✅ |
+| 试玩（本机关卡） | ✅ |
+| 社区题库、账号、审核、上传 | ❌ 显示「纯静态版」提示 |
+| 社区共享进度、作者标答 | ❌ |
+
+### 步骤
+
+1. 在 GitHub 新建仓库（例如 `word_gunmu`）；用 **Import a repository** 导入 `https://gitee.com/hlxii63/word_gunmu.git`，或者把本地仓库 `git push` 到 GitHub。
+2. 仓库 **Settings → Pages → Build and deployment**：Source 选 `Deploy from a branch`，Branch 选 `master`、目录选 `/ (root)`，保存。
+3. 等 1–2 分钟，打开 `https://<你的用户名>.github.io/word_gunmu/`。
+
+仓库根目录的 `.nojekyll` 会关闭 Jekyll 预处理：避免以下划线开头的文件被跳过，也加快构建。
+
+### 纯静态版的行为
+
+所有页面共用 `js/host.js`：启动时探测一次 `api/health`。
+
+- 探测成功：正常进入社区模式（EdgeOne 部署）。
+- 探测失败（404 / 网络错误）：页面顶部出现金色提示条，社区、账号、上传、后台、玩家主页显示「纯静态版」说明；`play.html?community=…` 会提示打不开。
+- 本机关卡库、编辑器、试玩完全不受影响。
+
+### 保持两边同步
+
+GitHub Pages 的导入是**一次性**的。之后在 Gitee 改完，需要再推一次到 GitHub：
+
+```bash
+git remote add github git@github.com:<你的用户名>/word_gunmu.git
+git push github master
+```
+
+也可以在 Gitee 仓库设置里开启「仓库镜像管理」，自动同步到 GitHub。
+
+### 以后想恢复社区
+
+把同一份代码部署到 EdgeOne（见上文）并绑定自定义域名，源码不用改：`js/host.js` 会自动切回社区模式。
+
 ## 本地预览
 
 ```bash
@@ -112,7 +155,7 @@ python3 -m http.server 8080
 本地静态服务器**没有** `/api` 和 Blob，因此：
 
 - 本机关卡库、编辑器、试玩可以正常使用。
-- 社区页面会提示连接不到服务；需要部署到 EdgeOne 或自行 mock API 才能联调社区。
+- 社区页面会显示「纯静态版」提示（`js/host.js` 探测不到 `/api/health`）；需要部署到 EdgeOne 或自行 mock API 才能联调社区。
 - 不要直接双击 `file://` 打开，部分浏览器会限制 localStorage。
 
 ## 备选托管
@@ -125,7 +168,7 @@ python3 -m http.server 8080
 | GitHub Pages | ✅ | ❌ 纯静态 |
 | 自有服务器 | ✅ | 需自行部署 Node API 与数据库 |
 
-如果换到纯静态托管，`community.html`、`upload.html`、`admin.html` 仍会显示，但 API 不可用；本机编辑器和试玩不受影响。
+如果换到纯静态托管，`community.html`、`upload.html`、`admin.html`、`player.html` 会显示「纯静态版」说明，`play.html?community=…` 会提示打不开；本机编辑器和试玩不受影响。
 
 ## 常见问题
 

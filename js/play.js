@@ -42,6 +42,12 @@
   async function boot() {
     const communityId = UI.getParam('community') || UI.getParam('c');
     if (communityId) {
+      const host = await WGHost.probe();
+      if (host.static) {
+        WGHost.banner();
+        showEmpty('这是纯静态版，社区关卡打不开（没有后端）。可以回本机关卡库选一关，或者导入题目 JSON 试玩。');
+        return;
+      }
       try {
         await bootCommunity(communityId);
       } catch (err) {

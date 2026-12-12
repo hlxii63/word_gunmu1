@@ -9,6 +9,12 @@
 
   async function boot() {
     const id = UI.getParam('id');
+    const host = await WGHost.probe();
+    if (host.static) {
+      WGHost.banner();
+      fail('纯静态版没有社区后端，玩家主页不可用。', '这是纯静态版');
+      return;
+    }
     if (!id) return fail('没有指定玩家。');
     try {
       const data = await API.getPlayer(id);
@@ -62,9 +68,9 @@
     }).join('');
   }
 
-  function fail(message) {
+  function fail(message, title) {
     document.getElementById('playerCard').innerHTML =
-      '<div class="empty-state" style="padding:30px 12px"><h3>找不到这个玩家</h3><p>' + UI.escapeHtml(message) + '</p>' +
+      '<div class="empty-state" style="padding:30px 12px"><h3>' + UI.escapeHtml(title || '找不到这个玩家') + '</h3><p>' + UI.escapeHtml(message) + '</p>' +
       '<a class="btn btn-primary" href="community.html" style="margin-top:14px">返回社区</a></div>';
   }
 })();

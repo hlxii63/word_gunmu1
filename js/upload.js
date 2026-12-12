@@ -41,6 +41,17 @@
       publish: document.getElementById('publishBtn'),
       status: document.getElementById('publishStatus')
     };
+    const host = await WGHost.probe();
+    if (host.static) {
+      WGHost.banner();
+      els.gate.hidden = false;
+      els.gateTitle.textContent = '纯静态版不能上传';
+      els.gateText.textContent = 'GitHub Pages 这类静态托管没有后端，上传和社区题库都用不了。' +
+        (host.reason ? '（' + host.reason + '）' : '') + '可以在本机关卡库出题、导出 JSON 备份。';
+      els.gateLogin.textContent = '进入本机关卡库';
+      els.gateLogin.href = 'index.html';
+      return;
+    }
     state.me = await API.me(true);
     renderAuth();
     if (!state.me || state.me.status !== 'active') {

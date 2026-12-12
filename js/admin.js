@@ -32,6 +32,14 @@
       statCompletions: document.getElementById('statCompletions'),
       pendingCount: document.getElementById('pendingCount')
     };
+    const host = await WGHost.probe();
+    if (host.static) {
+      WGHost.banner();
+      els.gate.hidden = false;
+      els.gateText.textContent = '纯静态版没有后端，开发者后台不可用。' +
+        (host.reason ? '（' + host.reason + '）' : '');
+      return;
+    }
     state.me = await API.me(true);
     renderAuth();
     if (!state.me || state.me.role !== 'developer' || state.me.status !== 'active') {

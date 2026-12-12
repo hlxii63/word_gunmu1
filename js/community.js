@@ -43,6 +43,8 @@
       heroUpload: document.getElementById('heroUploadBtn'),
       uploadLink: document.getElementById('uploadLink')
     };
+    const host = await WGHost.probe();
+    if (host.static) { renderStatic(host); return; }
     state.me = await API.me();
     renderAuth();
     bindEvents();
@@ -50,6 +52,35 @@
     setInterval(() => {
       if (state.items.length) renderList();
     }, 30000);
+  }
+
+  function renderStatic(host) {
+    WGHost.banner();
+    const stats = document.getElementById('communityStats');
+    if (stats) stats.classList.add('hide');
+    const toolbar = document.querySelector('.community-toolbar');
+    if (toolbar) toolbar.classList.add('hide');
+    els.listSub.textContent = '纯静态版 · 社区接口未连接';
+    els.listCount.textContent = '0';
+    els.loadMore.classList.add('hide');
+    els.grid.innerHTML = '';
+    els.empty.classList.remove('hide');
+    els.emptyTitle.textContent = '这是纯静态版';
+    els.emptyText.textContent = 'GitHub Pages 这类静态托管没有后端，所以社区题库、账号和全站进度都用不了。' +
+      (host && host.reason ? '（' + host.reason + '）' : '') +
+      '本机关卡库、编辑器和试玩都正常，可以先用它们出题和练手。';
+    const actions = els.empty.querySelector('.btn-row');
+    if (actions) {
+      actions.innerHTML =
+        '<a class="btn btn-primary" href="index.html">进入本机关卡库</a>' +
+        '<a class="btn btn-ghost" href="editor.html">出题</a>';
+    }
+    els.authSlot.innerHTML = '<span class="chip ghost">纯静态版</span>';
+    if (els.uploadLink) els.uploadLink.href = 'index.html';
+    if (els.heroUpload) {
+      els.heroUpload.href = 'index.html';
+      els.heroUpload.textContent = '浏览本机关卡';
+    }
   }
 
   function bindEvents() {
