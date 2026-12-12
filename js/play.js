@@ -1259,21 +1259,22 @@
       return;
     }
     const words = state.puzzle.words || [];
-    const foundMap = {};
-    words.forEach(word => {
-      const keys = new Set(foundPaths(word.id).map(path => C.pathKey(path)));
-      const paths = state.answers.solutions[word.id] || [];
-      foundMap[word.id] = paths.filter(path => keys.has(C.pathKey(path))).length;
-    });
     els.authorPanel.hidden = false;
     els.authorWordList.innerHTML = words.map(word => {
       const paths = state.answers.solutions[word.id] || [];
-      const found = foundMap[word.id] || 0;
+      const progress = foundPaths(word.id).length;
+      const keys = new Set(foundPaths(word.id).map(path => C.pathKey(path)));
+      const matched = paths.filter(path => keys.has(C.pathKey(path))).length;
       const selected = state.answerWordId === word.id;
+      const progressText = progress >= word.repeat
+        ? '已完成 ' + progress + ' / ' + word.repeat + (matched ? ' · 标答命中 ' + matched : '')
+        : progress
+          ? '进度 ' + progress + ' / ' + word.repeat + ' · 标答命中 ' + matched
+          : '未找到';
       return '<button class="author-word' + (selected ? ' selected' : '') + '" type="button" data-answer-word="' + UI.escapeHtml(word.id) + '">' +
         '<span class="author-word-text">' + UI.escapeHtml(word.text) + '</span>' +
         '<span class="chip ghost">' + paths.length + ' 条标答</span>' +
-        '<span class="author-word-found">' + (found ? found + ' / ' + paths.length + ' 已找到' : '未找到') + '</span>' +
+        '<span class="author-word-found">' + UI.escapeHtml(progressText) + '</span>' +
         '<span class="author-word-arrow">' + UI.icon('chevronDown', 14) + '</span>' +
       '</button>';
     }).join('');
@@ -1314,7 +1315,7 @@
         '</div>' +
         '<div class="answer-path-list">' + rows + '</div>' +
         '<div class="callout callout-info" style="margin-top:12px">' + UI.icon('info', 17) +
-          '<span>棋盘上已经用虚线画出这个单词的全部标答；关闭弹窗后仍然保留。点「隐藏标答」可以回到普通试玩。</span>' +
+          '<span>棋盘上已经用虚线画出这个单词的全部标答；绿色虚线是已经命中你进度的标答，其他合法线仍会以实线显示。关闭弹窗后仍然保留，点「隐藏标答」可以回到普通试玩。</span>' +
         '</div>',
       actions: [
         { label: '关闭' },

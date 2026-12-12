@@ -65,7 +65,7 @@
 | --- | --- |
 | `SEED_ADMIN_PASSWORD` | 首次启动时创建开发者 `hlxii63` 的密码；只存在服务端环境变量里，不写进仓库 |
 
-首次请求任何一个 `/api/*` 接口时会自动创建 `hlxii63`（角色 `developer`，状态 `active`），之后改密码需要通过开发者后台或重新初始化。修改环境变量后必须重新部署才会生效。
+首次请求任何一个 `/api/*` 接口时会自动创建 `hlxii63`（角色 `developer`，状态 `active`）。当前版本没有专门的改密页面；如需更换密码，可在后续版本加入。修改环境变量后必须重新部署才会生效。
 
 其他可选托管：Netlify Drop、Cloudflare Pages、GitHub Pages、自有服务器。纯静态页面不需要构建；但社区账号、上传、共享进度和标答对照依赖 EdgeOne Cloud Functions + Blob，换到纯静态托管会退化为本机模式。
 

@@ -1,8 +1,6 @@
 {
   "installCommand": "npm install --omit=dev",
   "cloudFunctions": {
-    "nodejs": {
-      "maxDuration": 60
-    }
+    "maxDuration": 60
   }
 }
