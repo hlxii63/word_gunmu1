@@ -246,4 +246,24 @@ test('等价条件支持对象写法，旧布尔写法继续可用', () => {
   assert.strictEqual(ans.checks.w2, 'dx*dx + dy*dy == 4');
 });
 
+test('取值表达式支持加减乘除与指数', () => {
+  const vars = { n: 3, dx: 3, dy: 4, adx: 3, ady: 4, n2: 25 };
+  const ev = expr => C.evaluateExpression(expr, vars);
+  assert.strictEqual(ev('n + 1'), 4);
+  assert.strictEqual(ev('n - 1'), 2);
+  assert.strictEqual(ev('n * 2 + 1'), 7);
+  assert.strictEqual(ev('(n + 1) / 2'), 2);
+  assert.strictEqual(ev('n ^ 2'), 9);
+  assert.strictEqual(ev('n ** 2'), 9);
+  assert.strictEqual(ev('2 ^ n'), 8);
+  assert.strictEqual(ev('2 ^ 3 ^ 2'), 512);
+  assert.strictEqual(ev('-n ^ 2'), -9);
+  assert.strictEqual(ev('n % 2'), 1);
+  assert.strictEqual(ev('sqrt(n ^ 2)'), 3);
+  const cond = C.normalizeCondition({ expr: 'n ^ 2', set: '{9, 16}' });
+  assert.strictEqual(C.evalCondition(cond, vars), true);
+  assert.ok(/∈ \{9, 16\}/.test(C.describeCondition(cond)));
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(cond)), { expr: 'n ^ 2', set: '{9, 16}' });
+});
+
 console.log('\nall tests passed.');

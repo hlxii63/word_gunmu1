@@ -295,6 +295,7 @@
         continue;
       }
       if (c === '=') { tokens.push({ t: 'op', v: '==', pos: i }); i++; continue; }
+      if (c === '*' && text[i + 1] === '*') { tokens.push({ t: 'op', v: '^', pos: i }); i += 2; continue; }
       if (c === '×' || c === '·') { tokens.push({ t: 'op', v: '*', pos: i }); i++; continue; }
       if (c === '÷') { tokens.push({ t: 'op', v: '/', pos: i }); i++; continue; }
       if (c === '−') { tokens.push({ t: 'op', v: '-', pos: i }); i++; continue; }

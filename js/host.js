@@ -2,12 +2,23 @@
 (function (root) {
   'use strict';
 
-  const state = { checked: false, ok: false, reason: '' };
+  const state = { checked: false, ok: false, reason: '', mode: '' };
   let inflight = null;
 
   // 探测同源 /api/health。纯静态托管（GitHub Pages / 本机 http.server）没有这个接口，
   // 返回 404 HTML；用超时兜底，避免离线时一直转圈。
+  // Gitee 仓库后端的社区走 api-gitee.js，不需要探测同源接口。
+  function backedByGitee() {
+    return !!(root.WGAPI && root.WGAPI.backend === 'gitee');
+  }
+
   function probe() {
+    if (backedByGitee()) {
+      state.checked = true;
+      state.ok = true;
+      state.mode = 'gitee';
+      return Promise.resolve(snapshot());
+    }
     if (state.checked) return Promise.resolve(snapshot());
     if (inflight) return inflight;
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
@@ -46,7 +57,7 @@
   }
 
   function snapshot() {
-    return { ok: state.ok, static: state.checked && !state.ok, reason: state.reason };
+    return { ok: state.ok, static: state.checked && !state.ok, reason: state.reason, mode: state.mode || '' };
   }
 
   function isStatic() {

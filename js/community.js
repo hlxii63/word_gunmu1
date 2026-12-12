@@ -47,6 +47,16 @@
     if (host.static) { renderStatic(host); return; }
     state.me = await API.me();
     renderAuth();
+    if (host.mode === 'gitee') {
+      if (els.notice && els.notice.classList.contains('hide')) {
+        showNotice('info', '社区数据存在 Gitee 仓库里：所有人都用同一枚令牌，投稿和删除会直接写进仓库，没有审核环节。');
+      }
+      const desc = document.querySelector('.community-hero-copy .hero-desc');
+      if (desc) {
+        desc.textContent = '社区题库存在 Gitee 仓库里：关卡、标答和进度都由浏览器直接读写仓库，所以没有账号也没有审核。' +
+          '浏览和试玩对所有人生效，投稿会立刻出现在这里。';
+      }
+    }
     bindEvents();
     await load(1, true);
     setInterval(() => {

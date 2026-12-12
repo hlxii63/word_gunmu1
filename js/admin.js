@@ -42,6 +42,12 @@
         (host.reason ? '（' + host.reason + '）' : '');
       return;
     }
+    if (host.mode === 'gitee') {
+      els.gate.hidden = false;
+      els.gateText.textContent = '共享令牌模式没有账号系统，也就没有后台：审核、封禁这类操作请直接在 Gitee 仓库里改数据，' +
+        '或者换成真正的社区后端（EdgeOne）。';
+      return;
+    }
     state.me = await API.me(true);
     renderAuth();
     if (!state.me || state.me.role !== 'developer' || state.me.status !== 'active') {

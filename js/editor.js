@@ -1562,6 +1562,7 @@
       ['dx', 'dx'],
       ['adx + ady', '|dx|+|dy|'],
       ['n * 2', '2n'],
+      ['n ^ 2', 'n²'],
       ['dx - dy', 'dx−dy']
     ];
     const setTemplates = [
@@ -1583,7 +1584,7 @@
         : '') +
       '<div class="cond-section">' +
         '<h3><span class="num">1</span>取值表达式</h3>' +
-        '<div class="desc">用 <span class="mono">n</span>（本步距离）、<span class="mono">dx / dy</span>（坐标差）、<span class="mono">adx / ady</span>（绝对值）、<span class="mono">n2</span>（距离平方）写一条数值式。</div>' +
+        '<div class="desc">用 <span class="mono">n</span>（本步距离）、<span class="mono">dx / dy</span>（坐标差）、<span class="mono">adx / ady</span>（绝对值）、<span class="mono">n2</span>（距离平方）写一条数值式；支持 <span class="mono">+ − × ÷</span>、<span class="mono">^</span>（指数，也可写 <span class="mono">**</span>）、<span class="mono">%</span>、括号，以及 <span class="mono">abs / sqrt / floor / ceil / min / max</span>。</div>' +
         '<input class="input formula-input mono" id="condExpr" value="' + UI.escapeHtml(draft.expr) + '" placeholder="例如 n" spellcheck="false">' +
         '<div class="template-row">' +
           exprTemplates.map(([value, label]) =>

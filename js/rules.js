@@ -75,7 +75,7 @@
           '<span class="mono">([1, 2] ∪ [5, 6]) ∩ ℤ</span>' +
         '</div>' +
         '<p>如果关卡标题旁有 <span class="wrap-star">*</span> 或「可穿越边界」徽标，线可以从棋盘一边穿出、从对边进入。穿越时取<strong>绝对值最小</strong>的等价位移，例如宽 8 的棋盘上横向从第 8 列到第 2 列，Δx = 2。</p>' +
-        '<p class="small muted">表达式里可用 <span class="mono">dx / dy</span>（横纵坐标差）、<span class="mono">adx / ady</span>（绝对值）、<span class="mono">n / n2</span>（距离 / 距离平方），运算符 <span class="mono">+ - * / % ^</span> 与函数 <span class="mono">abs / sqrt / floor / ceil / min / max</span>。集合里 <span class="mono">[a, b)</span> 是区间，<span class="mono">ℤ</span> 是整数集，<span class="mono">{1, 3, 5}</span> 或 <span class="mono">{1..9}</span> 是离散取值，单边区间写成 <span class="mono">[2, )</span>。</p>' +
+        '<p class="small muted">表达式里可用 <span class="mono">dx / dy</span>（横纵坐标差）、<span class="mono">adx / ady</span>（绝对值）、<span class="mono">n / n2</span>（距离 / 距离平方），运算符 <span class="mono">+ - * / % ^</span>（指数也可写成 <span class="mono">**</span>，如 <span class="mono">n ** 2</span>）与函数 <span class="mono">abs / sqrt / floor / ceil / min / max</span>。集合里 <span class="mono">[a, b)</span> 是区间，<span class="mono">ℤ</span> 是整数集，<span class="mono">{1, 3, 5}</span> 或 <span class="mono">{1..9}</span> 是离散取值，单边区间写成 <span class="mono">[2, )</span>。</p>' +
         '<p>画完后点 <strong>验证</strong>。成功会留下绿色细线，相关格子边框变绿，题目文本按进度变绿；失败会指出第一步不符合条件并显示距离。</p>' +
       '</section>' +
       '<section class="rules-section">' +

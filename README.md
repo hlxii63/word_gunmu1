@@ -68,9 +68,22 @@
 
 首次请求任何一个 `/api/*` 接口时会自动创建 `hlxii63`（角色 `developer`，状态 `active`）。当前版本没有专门的改密页面；如需更换密码，可在后续版本加入。修改环境变量后必须重新部署才会生效。
 
-其他可选托管：Netlify Drop、Cloudflare Pages、自有服务器。纯静态页面不需要构建；但社区账号、上传、共享进度和标答对照依赖 EdgeOne Cloud Functions + Blob，换到纯静态托管会退化为本机模式（页面会显示「纯静态版」提示，`js/host.js` 自动探测）。
+### 社区后端：两种模式
 
-**GitHub Pages（免费、长期可打开）**：仓库根目录带 `.nojekyll`，已发布在 <https://hlxii63.github.io/word_gunmu1/>；Gitee 推送后由仓库镜像自动同步，不需要手动再推一次。它只提供本机功能，社区页面会显示「纯静态版」说明。详细步骤见 [docs/deployment.md](docs/deployment.md)。
+社区走哪条后端由 `js/community-config.js` 决定，页面代码完全不用改：
+
+| mode | 数据存在哪 | 适合 |
+| --- | --- | --- |
+| `edgeone` | EdgeOne Cloud Functions + Blob | 有自定义域名，要账号、审核、隐藏标答 |
+| `gitee` | Gitee 仓库 `community` 分支的 `community/db.json` | GitHub Pages 这类纯静态托管，零成本 |
+
+`gitee` 模式下浏览器直接调用 Gitee 开放接口读写仓库（CORS 已放行），所以不需要任何服务器。代价是**没有账号系统**：所有访客共用配置里那一枚令牌，投稿和删除立刻写进仓库，标答也跟着仓库公开。
+
+> ⚠️ **令牌是公开的。** 写进 `js/community-config.js` 的 token 会随页面发给每个访客，谁都能拿它改你的 Gitee 仓库。准备宣传或公开之前务必去 Gitee「设置 → 私人令牌」删掉旧令牌、重新生成；需要继续用就把新令牌填进配置文件，不想公开就删掉 token 或把 `mode` 改回 `edgeone`。已经在聊天、截图、提交记录里出现过的令牌，一律按已泄露处理。
+
+其他可选托管：Netlify Drop、Cloudflare Pages、自有服务器。纯静态页面不需要构建；没有配置 `gitee` 模式时会退化为本机模式（页面显示「纯静态版」，`js/host.js` 自动探测）。
+
+**GitHub Pages（免费、长期可打开）**：仓库根目录带 `.nojekyll`，已发布在 <https://hlxii63.github.io/word_gunmu1/>；Gitee 推送后由仓库镜像自动同步，不需要手动再推一次。社区题库通过上面的 Gitee 模式读写，所以在 GitHub Pages 上也能浏览、试玩、投稿。详细步骤见 [docs/deployment.md](docs/deployment.md)。
 
 ### 本地运行
 
@@ -103,7 +116,7 @@ n = √(Δx² + Δy²)
 
 **每个单词有自己的条件**，同一关里不同单词可以不同；每一步都要满足**当前单词**的条件。条件写成「表达式 ∈ 集合」：
 
-- 表达式用 `n`（距离）、`n2`（距离平方）、`dx / dy`（坐标差）、`adx / ady`（绝对值）等，可以写 `2*n`、`adx + ady`，也能用 `abs / sqrt / floor / ceil / min / max`。
+- 表达式用 `n`（距离）、`n2`（距离平方）、`dx / dy`（坐标差）、`adx / ady`（绝对值）等；支持 `+ - * / %`、指数 `^`（也可写 `**`，右结合，`2^3^2 = 512`）、一元负号、括号，例如 `2*n + 1`、`n^2`、`-(dx + dy)`，也能用 `abs / sqrt / floor / ceil / round / sign / min / max / pow / mod`。
 - 集合支持区间（开/闭/单边）、整数集 `ℤ`、离散点 `{1, 3, 5}` 或 `{1..9}`；用 `∪` 取并、`∩` 取交，可以用括号任意组合，例如 `([1, 2] ∪ [5, 6]) ∩ ℤ`。
 - 于是 `n ∈ [2, 3]`、`2n ∈ {2, 4, 6}`、`dx = 0`、`n ∈ ℤ` 都是同一个机制的写法。
 
@@ -210,7 +223,9 @@ css/app.css                全站样式
 js/core.js                 几何、条件表达式、直线判定、求解器（Node 也可用）
 js/store.js                localStorage 关卡库
 js/ui.js                   弹窗 / 提示 / 文件 / 图标
-js/api.js                  社区 API 客户端
+js/api.js                  社区 API 客户端（同源 / EdgeOne）
+js/api-gitee.js            社区 API 客户端（Gitee 仓库后端）
+js/community-config.js     社区后端配置（模式、仓库、令牌）
 js/rules.js                规则与按钮图例
 js/index.js                首页逻辑
 js/editor.js               编辑器逻辑
@@ -226,16 +241,17 @@ cloud-functions/           EdgeOne 社区 API + 服务端校验
 docs/                      部署与社区实现说明
 tests/core.test.js         核心逻辑测试
 tests/community.test.js    社区 API 集成测试（内存 Blob）
+tests/gitee.test.js        Gitee 仓库后端测试（假接口）
 ```
 
 ## 测试
 
 ```bash
 npm test
-# 等价于 node tests/core.test.js && node tests/community.test.js
+# 等价于 node tests/core.test.js && node tests/gitee.test.js && node tests/community.test.js
 ```
 
-核心测试覆盖距离与穿越、公式优先级、区间逻辑、直线判定、求解器、示例题的题目/答案分离、每词独立条件、分类顺序和旧版答案回退。社区测试使用内存 Blob，覆盖初始化账号、注册待审核、通过审核、上传校验、答案不泄漏、玩家进度、非作者读标答被拒绝、删除关卡。
+核心测试覆盖距离与穿越、公式优先级、区间逻辑、直线判定、求解器、示例题的题目/答案分离、每词独立条件、集合语法、表达式四则与指数、分类顺序和旧版答案回退。`tests/gitee.test.js` 用内存里的假 Gitee 接口跑通浏览、投稿、验证、统计回写、写冲突重试和删除。社区测试使用内存 Blob，覆盖初始化账号、注册待审核、通过审核、上传校验、答案不泄漏、玩家进度、非作者读标答被拒绝、删除关卡。
 
 ## 已知限制
 
@@ -245,7 +261,8 @@ npm test
 - 暂未实现：邮箱验证、找回密码、评论、点赞、举报、协作房间、关卡更新版本。
 - 开发者后台不能查看别人的标答；这是有意的权限边界。
 - 求解器对超大棋盘和长单词做了节点 / 时间上限；极端情况下会提示“搜索已达上限”。
-- Gitee Pages 已停服；免费长期可用的静态托管推荐 GitHub Pages（只有本机功能，社区页面显示「纯静态版」），社区功能需要 EdgeOne + 自定义域名，详见 [docs/deployment.md](docs/deployment.md)。
+- Gitee Pages 已停服；免费长期可用的静态托管推荐 GitHub Pages，社区走 `gitee` 模式即可（无需后端，但也没有账号和审核）。要账号、审核、隐藏标答就得用 EdgeOne + 自定义域名，详见 [docs/deployment.md](docs/deployment.md)。
+- `gitee` 模式下整个社区存成一个 JSON 文件，每次投稿或统计回写都是一次 commit；题库大到几十 MB 或多人同时写会变慢（代码里有 3 次冲突重试）。共享令牌公开可见，详见上面的安全提示。
 
 ## 社区实现说明
 
@@ -254,4 +271,5 @@ npm test
 - 数据：EdgeOne Blob，题目与答案分 key 保存；公开接口只返回题目，答案接口仅作者本人可用。
 - 权限：游客可浏览 / 试玩；注册后 `pending`；开发者通过后 `active`；被限制为 `restricted`；开发者拥有审核与管理权限。
 - 共享进度：`progress/<levelId>/<userId>` 保存个人已找到的线；`stats/<levelId>` 保存全站聚合，社区页和试玩页都显示。
+- `gitee` 模式（`js/api-gitee.js`）：同一套接口名实现成浏览器直连 Gitee 的内容接口，整个题库存成 `community` 分支上的一个 JSON；本机进度用 localStorage，统计攒 1.8 秒再回写一次，写冲突自动重试。页面依据 `WGHost.probe()` 返回的 `mode` 切换文案。
 - 标答对照：作者在试玩页点「标答」载入自己的答案；金色虚线为未找到，绿色虚线为已在当前进度中；点小题查看该词的全部答案线。

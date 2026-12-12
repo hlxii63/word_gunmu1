@@ -99,17 +99,20 @@ package.json
 - 用普通玩家访问 `/api/levels/<id>/answers`，应返回 403。
 - 手机宽度下社区卡片、后台行、试玩棋盘不横向溢出。
 
-## GitHub Pages（纯静态版）
+## GitHub Pages（免费、长期可打开）
 
-如果只想要一个**长期、免费、能直接打开**的网址，可以把这个仓库发布到 GitHub Pages。当前线上地址是 <https://hlxii63.github.io/word_gunmu1/>（仓库名是 `word_gunmu1`）。它只有静态文件，所以社区功能会关闭：
+如果只想要一个**长期、免费、能直接打开**的网址，可以把这个仓库发布到 GitHub Pages。当前线上地址是 <https://hlxii63.github.io/word_gunmu1/>（仓库名是 `word_gunmu1`）。
 
-| 功能 | GitHub Pages |
-| --- | --- |
-| 首页 / 本机关卡库 | ✅ |
-| 出题编辑器、导入导出 | ✅ |
-| 试玩（本机关卡） | ✅ |
-| 社区题库、账号、审核、上传 | ❌ 显示「纯静态版」提示 |
-| 社区共享进度、作者标答 | ❌ |
+它只有静态文件，所以社区默认走 `gitee` 模式（见下一节）：题库、投稿、标答都由浏览器直接读写 Gitee 仓库。
+
+| 功能 | GitHub Pages（`gitee` 模式） | EdgeOne + 自定义域名 |
+| --- | --- | --- |
+| 首页 / 本机关卡库 / 编辑器 | ✅ | ✅ |
+| 试玩（本机关卡 / 社区关卡） | ✅ | ✅ |
+| 社区题库、投稿、作者标答 | ✅ 直接写仓库，无审核 | ✅ 带账号与审核 |
+| 账号、注册审核、封禁、后台 | ❌ 所有人共用一枚令牌 | ✅ |
+| 跨设备共享进度 | ❌ 进度存本机 | ✅ 服务端保存 |
+| 标答保密 | ❌ 随仓库公开 | ✅ 只有作者能看 |
 
 ### 步骤
 
@@ -119,13 +122,13 @@ package.json
 
 仓库根目录的 `.nojekyll` 会关闭 Jekyll 预处理：避免以下划线开头的文件被跳过，也加快构建。
 
-### 纯静态版的行为
+### 运行模式是怎么判断的
 
-所有页面共用 `js/host.js`：启动时探测一次 `api/health`。
+所有页面共用 `js/host.js` 的 `WGHost.probe()`：
 
-- 探测成功：正常进入社区模式（EdgeOne 部署）。
-- 探测失败（404 / 网络错误）：页面顶部出现金色提示条，社区、账号、上传、后台、玩家主页显示「纯静态版」说明；`play.html?community=…` 会提示打不开。
-- 本机关卡库、编辑器、试玩完全不受影响。
+- `js/community-config.js` 里 `mode: 'gitee'`：直接进入 Gitee 社区模式（`host.mode === 'gitee'`），不探测同源接口。
+- 否则探测同源 `api/health`：成功走 EdgeOne 社区模式；失败（404 / 网络错误）页面顶部出现金色提示条，社区、账号、上传、后台、玩家主页显示「纯静态版」说明。
+- 本机关卡库、编辑器、试玩在三种情况下都不受影响。
 
 ### 保持两边同步
 
@@ -141,9 +144,41 @@ git push github master
 
 镜像同步通常有几分钟延迟；改了页面对着旧版本时先等一会儿，或在 GitHub 仓库的 **Actions / Deployments** 里看最近一次 Pages 构建。
 
-### 以后想恢复社区
+## 社区后端：Gitee 仓库模式
 
-把同一份代码部署到 EdgeOne（见上文）并绑定自定义域名，源码不用改：`js/host.js` 会自动切回社区模式。
+`js/community-config.js` 决定社区走哪条后端：
+
+```js
+root.WGCOMMUNITY = {
+  mode: 'gitee',                 // 'gitee' 用仓库当数据库；改成 'edgeone' 走同源 /api
+  owner: 'hlxii63',
+  ownerName: '贺泺羲',
+  repo: 'word_gunmu',
+  branch: 'community',           // 数据放在单独分支，避免每次投稿都触发 EdgeOne 重新部署
+  dbPath: 'community/db.json',
+  token: '<Gitee 私人令牌>'
+};
+```
+
+浏览器用 Gitee 开放接口 `GET/POST/PUT /repos/{owner}/{repo}/contents/{path}` 读写这个文件（Gitee 返回 `access-control-allow-origin: *`，并允许 `authorization`、`content-type` 预检，所以纯静态页面可以直接调）。
+
+- 数据文件：`community` 分支上的 `community/db.json`，里面是 `{ levels: { id: {...} } }`；每个关卡带题目、标答和全站统计。
+- 本机进度：localStorage（`wg.gg.progress.<levelId>`），换设备就没了。
+- 统计回写：攒 1.8 秒合并成一次提交；写冲突（别人同时提交）会自动重拉最新文件重试 3 次。
+- 首次建分支：`POST /repos/{owner}/{repo}/branches`，参数 `branch_name: community`、`refs: refs/heads/master`。新建文件用 `POST .../contents/community/db.json`，覆盖用 `PUT` 并带上响应里的 `sha`。
+
+### ⚠️ 令牌是公开的
+
+token 会随静态页面发给每个访客，view-source 就能看到，谁都能用它改你的 Gitee 仓库。所以：
+
+1. 只把令牌写在这个文件里，不要贴进聊天、截图、issue。
+2. 准备宣传 / 公开之前：Gitee「设置 → 私人令牌」删掉旧令牌并重新生成；要继续用就把新令牌填进配置，不想公开就清空 token（社区变只读）或把 `mode` 改回 `edgeone`。
+3. 已经出现在聊天记录、提交历史里的令牌，一律按已泄露处理。
+4. 想收回某台设备的写入权限：在那个设备的 `account.html` 里粘贴自己的令牌，或留空保存回到内置令牌；最彻底的办法是吊销 Gitee 令牌。
+
+### 以后想恢复带账号的社区
+
+把同一份代码部署到 EdgeOne（见上文）并绑定自定义域名，然后把 `js/community-config.js` 的 `mode` 改成 `edgeone`（或删掉这个文件里的 `mode`），`js/host.js` 会自动切回同源社区模式。
 
 ## 本地预览
 
