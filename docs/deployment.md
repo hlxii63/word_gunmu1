@@ -101,7 +101,7 @@ package.json
 
 ## GitHub Pages（纯静态版）
 
-如果只想要一个**长期、免费、能直接打开**的网址，可以把这个仓库发布到 GitHub Pages。它只有静态文件，所以社区功能会关闭：
+如果只想要一个**长期、免费、能直接打开**的网址，可以把这个仓库发布到 GitHub Pages。当前线上地址是 <https://hlxii63.github.io/word_gunmu1/>（仓库名是 `word_gunmu1`）。它只有静态文件，所以社区功能会关闭：
 
 | 功能 | GitHub Pages |
 | --- | --- |
@@ -113,9 +113,9 @@ package.json
 
 ### 步骤
 
-1. 在 GitHub 新建仓库（例如 `word_gunmu`）；用 **Import a repository** 导入 `https://gitee.com/hlxii63/word_gunmu.git`，或者把本地仓库 `git push` 到 GitHub。
+1. 在 GitHub 新建仓库（当前用 `word_gunmu1`）；用 **Import a repository** 导入 `https://gitee.com/hlxii63/word_gunmu.git`，或者把本地仓库 `git push` 到 GitHub。
 2. 仓库 **Settings → Pages → Build and deployment**：Source 选 `Deploy from a branch`，Branch 选 `master`、目录选 `/ (root)`，保存。
-3. 等 1–2 分钟，打开 `https://<你的用户名>.github.io/word_gunmu/`。
+3. 等 1–2 分钟，打开 `https://<你的用户名>.github.io/word_gunmu1/`（当前是 <https://hlxii63.github.io/word_gunmu1/>）。
 
 仓库根目录的 `.nojekyll` 会关闭 Jekyll 预处理：避免以下划线开头的文件被跳过，也加快构建。
 
@@ -129,14 +129,17 @@ package.json
 
 ### 保持两边同步
 
-GitHub Pages 的导入是**一次性**的。之后在 Gitee 改完，需要再推一次到 GitHub：
+GitHub Pages 的导入是**一次性**的，之后的同步有两种做法：
+
+- **仓库镜像（当前使用）**：Gitee 仓库设置里开启「仓库镜像管理」，指向 GitHub 仓库；之后 `git push origin master` 会由 Gitee 自动同步过去，GitHub Pages 随之重建。
+- **手动推送**：本地再加一个远端，每次改完推一次：
 
 ```bash
-git remote add github git@github.com:<你的用户名>/word_gunmu.git
+git remote add github git@github.com:<你的用户名>/word_gunmu1.git
 git push github master
 ```
 
-也可以在 Gitee 仓库设置里开启「仓库镜像管理」，自动同步到 GitHub。
+镜像同步通常有几分钟延迟；改了页面对着旧版本时先等一会儿，或在 GitHub 仓库的 **Actions / Deployments** 里看最近一次 Pages 构建。
 
 ### 以后想恢复社区
 

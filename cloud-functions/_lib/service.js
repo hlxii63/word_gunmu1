@@ -337,7 +337,7 @@ export function validateUpload(puzzleInput, answerInput) {
     const expr = answer.checks[word.id];
     if (expr) {
       const eq = C.checkEquivalence(puzzle, expr, C.wordCondition(puzzle, word));
-      if (!eq.ok) errors.push('「' + word.text + '」的校验公式与距离条件不等价：' + (eq.error || '存在差异'));
+      if (!eq.ok) errors.push('「' + word.text + '」的等价条件与判定条件不一致：' + (eq.error || '存在差异'));
     }
   }
   if (errors.length) {

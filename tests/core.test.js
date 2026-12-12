@@ -150,4 +150,100 @@ test('旧版答案的单一 check 仍可回退读取', () => {
   assert.strictEqual(C.answerCheck(a, 'w1'), 'dx*dx + dy*dy == 4');
 });
 
+
+test('集合语法：区间、整数集、离散点与并交', () => {
+  assert.strictEqual(C.formatSet(C.parseSet('([1, 2] ∪ {5}) ∩ ℤ')), '{1, 2} ∪ {5}');
+  assert.strictEqual(C.setContains(C.parseSet('[1, 2) ∪ (2, 4]'), 2), false);
+  assert.strictEqual(C.setContains(C.parseSet('[1, 2) ∪ (2, 4]'), 3), true);
+  assert.strictEqual(C.setContains(C.parseSet('{1..3}'), 3), true);
+  assert.strictEqual(C.setContains(C.parseSet('{1..3}'), 4), false);
+  assert.strictEqual(C.setContains(C.parseSet('{1, 3, 5}'), 3), true);
+  assert.strictEqual(C.setContains(C.parseSet('ℝ'), 3.3), true);
+  assert.strictEqual(C.setContains(C.parseSet('∅'), 1), false);
+  assert.strictEqual(C.setContains(C.parseSet('[2, )'), 100), true);
+  assert.strictEqual(C.formatSet(C.setUnion(C.parseSet('[1, 2]'), C.parseSet('[3, 4]'))), '[1, 2] ∪ [3, 4]');
+  assert.strictEqual(C.formatSet(C.setIntersect(C.parseSet('[1, 3]'), C.parseSet('[2, 4]'))), '[2, 3]');
+  assert.strictEqual(C.formatSet(C.setUnion(C.parseSet('[1, 2]'), C.parseSet('[2, 3]'))), '[1, 3]');
+  assert.strictEqual(C.formatSet(C.setUnion(C.parseSet('[0, 1)'), C.parseSet('(1, 2]'))), '[0, 1) ∪ (1, 2]');
+  assert.throws(() => C.parseSet('[1 2]'), /集合有误/);
+});
+
+test('条件写成表达式 ∈ 集合', () => {
+  const m = (dx, dy) => C.stepMetrics({ x: 0, y: 0 }, { x: dx, y: dy }, 12, 12, false);
+  const even = C.normalizeCondition({ expr: '2 * n', set: '{2, 4, 6}' });
+  assert.strictEqual(C.evalCondition(even, m(1, 0)), true);
+  assert.strictEqual(C.evalCondition(even, m(2, 0)), true);
+  assert.strictEqual(C.evalCondition(even, m(1, 1)), false);
+  const vertical = C.normalizeCondition({ expr: 'dx', set: '{0}' });
+  assert.strictEqual(C.evalCondition(vertical, m(0, 3)), true);
+  assert.strictEqual(C.evalCondition(vertical, m(1, 0)), false);
+  const ints = C.normalizeCondition({ expr: 'n', set: 'ℤ ∩ [2, 4]' });
+  assert.strictEqual(C.evalCondition(ints, m(2, 0)), true);
+  assert.strictEqual(C.evalCondition(ints, m(3, 0)), true);
+  assert.strictEqual(C.evalCondition(ints, m(1, 2)), false);
+  const anyDistance = C.normalizeCondition({ expr: 'n', set: 'ℝ' });
+  assert.strictEqual(C.conditionIsPermissive(anyDistance), true);
+  const empty = C.normalizeCondition({ expr: 'n', set: '∅' });
+  assert.strictEqual(C.evalCondition(empty, m(1, 0)), false);
+  assert.ok(C.conditionWarnings(empty).some(w => /没有任何取值/.test(w)));
+  const broken = C.normalizeCondition({ expr: 'n >', set: '[1, 2]' });
+  assert.strictEqual(C.evalCondition(broken, m(1, 0)), false);
+  assert.ok(C.conditionWarnings(broken).length > 0);
+});
+
+test('旧版条件迁移成集合后语义不变', () => {
+  const legacyOr = {
+    basis: 'n',
+    intervals: [{ kind: 'interval', a: 1, b: 2 }, { kind: 'integer' }],
+    intervalOp: 'or'
+  };
+  const orCond = C.normalizeCondition(legacyOr);
+  assert.strictEqual(JSON.parse(JSON.stringify(orCond)).set, '[1, 2] ∪ ℤ');
+  const m = (dx, dy) => C.stepMetrics({ x: 0, y: 0 }, { x: dx, y: dy }, 12, 12, false);
+  assert.strictEqual(C.evalCondition(orCond, m(1, 1)), true);
+  assert.strictEqual(C.evalCondition(orCond, m(3, 0)), true);
+  assert.strictEqual(C.evalCondition(orCond, m(2, 2)), false);
+
+  const andCond = C.normalizeCondition({
+    basis: 'n2',
+    intervals: [{ a: 2, b: 3 }, { a: 3, b: 4 }],
+    intervalOp: 'and'
+  });
+  assert.strictEqual(C.describeCondition(andCond), 'n2 = 3');
+  assert.strictEqual(C.evalCondition(andCond, { n: Math.sqrt(3), n2: 3 }), true);
+  assert.strictEqual(C.evalCondition(andCond, { n: Math.sqrt(2), n2: 2 }), false);
+
+  const withExtras = C.normalizeCondition({
+    basis: 'n',
+    intervals: [{ a: 1, b: 3 }],
+    extras: ['dx == 0'],
+    combine: 'and'
+  });
+  assert.strictEqual(C.evalCondition(withExtras, m(0, 2)), true);
+  assert.strictEqual(C.evalCondition(withExtras, m(1, 0)), false);
+  assert.ok(/dx == 0/.test(C.describeCondition(withExtras)));
+});
+
+test('等价条件支持对象写法，旧布尔写法继续可用', () => {
+  const p = C.normalizePuzzle({
+    width: 3, height: 3, wrap: false,
+    condition: { expr: 'n', set: '[1, 1]' },
+    letters: new Array(9).fill(''),
+    words: []
+  });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(p.condition)), { expr: 'n', set: '{1}' });
+  assert.strictEqual(C.checkEquivalence(p, { expr: 'n', set: '[1, 1]' }, p.condition).ok, true);
+  assert.strictEqual(C.checkEquivalence(p, { expr: 'n', set: '[1, 2]' }, p.condition).ok, false);
+  assert.strictEqual(C.checkEquivalence(p, { expr: 'n2', set: '{1}' }, p.condition).ok, true);
+  assert.strictEqual(C.checkEquivalence(p, 'dx*dx + dy*dy == 1', p.condition).ok, true);
+  assert.strictEqual(C.checkText({ expr: 'n2', set: '{5}' }), 'n2 = 5');
+  assert.strictEqual(C.checkText('dx*dx + dy*dy == 1'), 'dx*dx + dy*dy == 1');
+  const ans = C.normalizeAnswer({
+    puzzleId: 'p',
+    checks: { w1: { expr: 'n2', set: '{5}' }, w2: 'dx*dx + dy*dy == 4' }
+  });
+  assert.deepStrictEqual(ans.checks.w1, { expr: 'n2', set: '{5}' });
+  assert.strictEqual(ans.checks.w2, 'dx*dx + dy*dy == 4');
+});
+
 console.log('\nall tests passed.');

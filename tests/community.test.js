@@ -67,6 +67,8 @@ async function main() {
 
   const puzzle = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo-neighbor.puzzle.json'), 'utf8'));
   const answer = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo-neighbor.answer.json'), 'utf8'));
+  // 新版等价条件写法也要能上传：表达式 ∈ 集合
+  answer.checks.w1 = { expr: 'n', set: '{1}' };
   res = await api('POST', 'levels', { title: '社区测试关', description: '集成测试', puzzle, answer });
   assert.equal(res.status, 201);
   const levelId = res.json.levelId;

@@ -8,20 +8,8 @@
   "height": 5,
   "wrap": false,
   "condition": {
-    "basis": "n",
-    "intervals": [
-      {
-        "kind": "interval",
-        "a": 1,
-        "b": 1,
-        "openA": false,
-        "openB": false
-      }
-    ],
-    "intervalOp": "and",
-    "extras": [],
-    "extraOp": "and",
-    "combine": "and"
+    "expr": "n",
+    "set": "{1}"
   },
   "letters": [
     "S",
@@ -57,20 +45,8 @@
       "category": "自然",
       "repeat": 1,
       "condition": {
-        "basis": "n",
-        "intervals": [
-          {
-            "kind": "interval",
-            "a": 1,
-            "b": 1,
-            "openA": false,
-            "openB": false
-          }
-        ],
-        "intervalOp": "and",
-        "extras": [],
-        "extraOp": "and",
-        "combine": "and"
+        "expr": "n",
+        "set": "{1}"
       }
     },
     {
@@ -79,20 +55,8 @@
       "category": "动物",
       "repeat": 1,
       "condition": {
-        "basis": "n",
-        "intervals": [
-          {
-            "kind": "interval",
-            "a": 1,
-            "b": 1,
-            "openA": false,
-            "openB": false
-          }
-        ],
-        "intervalOp": "and",
-        "extras": [],
-        "extraOp": "and",
-        "combine": "and"
+        "expr": "n",
+        "set": "{1}"
       }
     },
     {
@@ -101,20 +65,8 @@
       "category": "文具",
       "repeat": 1,
       "condition": {
-        "basis": "n",
-        "intervals": [
-          {
-            "kind": "interval",
-            "a": 1,
-            "b": 1,
-            "openA": false,
-            "openB": false
-          }
-        ],
-        "intervalOp": "and",
-        "extras": [],
-        "extraOp": "and",
-        "combine": "and"
+        "expr": "n",
+        "set": "{1}"
       }
     },
     {
@@ -123,20 +75,8 @@
       "category": "动物",
       "repeat": 1,
       "condition": {
-        "basis": "n",
-        "intervals": [
-          {
-            "kind": "interval",
-            "a": 1,
-            "b": 1,
-            "openA": false,
-            "openB": false
-          }
-        ],
-        "intervalOp": "and",
-        "extras": [],
-        "extraOp": "and",
-        "combine": "and"
+        "expr": "n",
+        "set": "{1}"
       }
     },
     {
@@ -145,20 +85,8 @@
       "category": "动物",
       "repeat": 2,
       "condition": {
-        "basis": "n",
-        "intervals": [
-          {
-            "kind": "interval",
-            "a": 1,
-            "b": 1,
-            "openA": false,
-            "openB": false
-          }
-        ],
-        "intervalOp": "and",
-        "extras": [],
-        "extraOp": "and",
-        "combine": "and"
+        "expr": "n",
+        "set": "{1}"
       }
     }
   ],

@@ -561,66 +561,497 @@
   }
 
   /* ------------------------------------------------------------------ *
-   * 判定条件
+   * 取值集合：区间 / 整数集 / 离散点的并交运算
+   *
+   *   [a, b]  (a, b]  [a, b)  (a, b)      单边写成 [2, ) 或 (, 3]
+   *   ℤ   ℝ   ∅                            整数集 / 全体实数 / 空集
+   *   {1, 3, 5}   {1..99}                  离散取值；{a..b} 表示整数区间
+   *   A ∪ B   A ∩ C   (A ∪ B) ∩ C          并、交与分组
+   * ------------------------------------------------------------------ */
+
+  const INT_EPS = 1e-7;
+  const setCache = new Map();
+
+  function setError(message, pos) {
+    const err = new Error('集合有误：' + message + (pos === undefined ? '' : '（第 ' + (pos + 1) + ' 个字符）'));
+    err.name = 'SetError';
+    err.pos = pos;
+    return err;
+  }
+
+  function tokenizeSet(src) {
+    const text = String(src == null ? '' : src);
+    const tokens = [];
+    let i = 0;
+    while (i < text.length) {
+      const c = text[i];
+      if (/\s/.test(c)) { i++; continue; }
+      if (text.startsWith('..', i)) { tokens.push({ t: 'op', v: '..', pos: i }); i += 2; continue; }
+      if (/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(text[i + 1] || ''))) {
+        const m = /^(?:\d+(?:\.\d*)?|\.\d+)/.exec(text.slice(i));
+        let raw = m[0];
+        if (raw.endsWith('.') && text[i + raw.length] === '.') raw = raw.slice(0, -1);
+        tokens.push({ t: 'num', v: parseFloat(raw), pos: i });
+        i += raw.length;
+        continue;
+      }
+      if ('[](){},'.includes(c)) { tokens.push({ t: 'op', v: c, pos: i }); i += 1; continue; }
+      if (c === '-' || c === '−') { tokens.push({ t: 'op', v: '-', pos: i }); i += 1; continue; }
+      if (c === '∪' || c === '∨' || c === '|' || c === '+') { tokens.push({ t: 'uop', pos: i }); i += 1; continue; }
+      if (c === '∩' || c === '∧' || c === '&') { tokens.push({ t: 'iop', pos: i }); i += 1; continue; }
+      if (c === 'ℤ' || c === 'ℕ') { tokens.push({ t: 'idset', v: 'z', pos: i }); i += 1; continue; }
+      if (c === 'ℝ') { tokens.push({ t: 'idset', v: 'r', pos: i }); i += 1; continue; }
+      if (c === '∅') { tokens.push({ t: 'idset', v: 'e', pos: i }); i += 1; continue; }
+      if (/[A-Za-z]/.test(c)) {
+        const m = /^[A-Za-z]+/.exec(text.slice(i));
+        const word = m[0];
+        const pos = i;
+        i += word.length;
+        const low = word.toLowerCase();
+        if (low === 'and') { tokens.push({ t: 'iop', pos }); continue; }
+        if (low === 'or') { tokens.push({ t: 'uop', pos }); continue; }
+        if (low === 'z' || low === 'int' || low === 'ints' || low === 'integer' || low === 'zint') {
+          tokens.push({ t: 'idset', v: 'z', pos });
+          continue;
+        }
+        if (low === 'r' || low === 'real' || low === 'reals') { tokens.push({ t: 'idset', v: 'r', pos }); continue; }
+        throw setError('无法识别的写法「' + word + '」', pos);
+      }
+      if (text.startsWith('整数', i)) { tokens.push({ t: 'idset', v: 'z', pos: i }); i += 2; continue; }
+      if (text.startsWith('实数', i)) { tokens.push({ t: 'idset', v: 'r', pos: i }); i += 2; continue; }
+      if (text.startsWith('任意', i)) { tokens.push({ t: 'idset', v: 'r', pos: i }); i += 2; continue; }
+      if (c === '或') { tokens.push({ t: 'uop', pos: i }); i += 1; continue; }
+      if (c === '且') { tokens.push({ t: 'iop', pos: i }); i += 1; continue; }
+      throw setError('无法识别的字符「' + c + '」', i);
+    }
+    tokens.push({ t: 'eof', pos: text.length });
+    return tokens;
+  }
+
+  function parseSet(src) {
+    const key = String(src == null ? '' : src).trim();
+    if (!key) throw setError('集合为空，请写明确的取值范围', 0);
+    if (setCache.has(key)) return setCache.get(key);
+    const tokens = tokenizeSet(key);
+    let pos = 0;
+    const peek = () => tokens[pos];
+    const next = () => tokens[pos++];
+    const isOp = v => peek().t === 'op' && peek().v === v;
+
+    function readNumber() {
+      let sign = 1;
+      if (isOp('-')) { next(); sign = -1; }
+      const tk = peek();
+      if (tk.t !== 'num') return null;
+      next();
+      return sign * tk.v;
+    }
+
+    function rangeComp(a, b, openA, openB) {
+      if (a > b + EPS) return [];
+      if (Math.abs(a - b) <= EPS) {
+        return (openA || openB) ? [] : [{ t: 'p', vs: [a] }];
+      }
+      return [{ t: 'i', a, b, openA, openB }];
+    }
+
+    function parseInterval() {
+      const open = next().v;
+      const a = readNumber();
+      if (!isOp(',')) throw setError('区间里用逗号分隔上下界，例如 [1, 2]', peek().pos);
+      next();
+      const b = readNumber();
+      const tk = peek();
+      if (!(tk.t === 'op' && (tk.v === ']' || tk.v === ')'))) throw setError('区间缺少右括号', tk.pos);
+      next();
+      return normalizeSet({
+        comps: rangeComp(
+          a === null ? -Infinity : a,
+          b === null ? Infinity : b,
+          open === '(',
+          tk.v === ')'
+        )
+      });
+    }
+
+    function parseBraces() {
+      next();
+      const comps = [];
+      if (isOp('}')) { next(); return normalizeSet({ comps }); }
+      while (true) {
+        const start = readNumber();
+        if (start === null) throw setError('大括号里需要一个数字，例如 {1, 3, 5}', peek().pos);
+        if (isOp('..')) {
+          next();
+          const end = readNumber();
+          if (end === null) throw setError('「..」后面需要一个数字，例如 {1..9}', peek().pos);
+          const lo = Math.ceil(Math.min(start, end) - EPS);
+          const hi = Math.floor(Math.max(start, end) + EPS);
+          if (lo <= hi) comps.push({ t: 'z', lo, hi });
+        } else {
+          comps.push({ t: 'p', vs: [start] });
+        }
+        if (isOp(',')) { next(); continue; }
+        break;
+      }
+      if (!isOp('}')) throw setError('缺少右大括号「}」', peek().pos);
+      next();
+      return normalizeSet({ comps });
+    }
+
+    function parseAtom() {
+      const tk = peek();
+      if (tk.t === 'idset') {
+        next();
+        if (tk.v === 'e') return normalizeSet({ comps: [] });
+        if (tk.v === 'z') return normalizeSet({ comps: [{ t: 'z', lo: -Infinity, hi: Infinity }] });
+        return normalizeSet({ comps: [{ t: 'r' }] });
+      }
+      if (tk.t === 'op' && (tk.v === '[' || tk.v === '(')) {
+        if (tk.v === '[') return parseInterval();
+        const after = tokens[pos + 1];
+        const groupAhead = after && (
+          (after.t === 'op' && (after.v === '[' || after.v === '{' || after.v === '(')) ||
+          after.t === 'idset'
+        );
+        if (groupAhead) {
+          next();
+          const node = parseUnion();
+          if (!isOp(')')) throw setError('缺少右括号「)」', peek().pos);
+          next();
+          return node;
+        }
+        return parseInterval();
+      }
+      if (tk.t === 'op' && tk.v === '{') return parseBraces();
+      throw setError('这里需要一个区间、整数集或大括号集合', tk.pos);
+    }
+
+    function parseIntersect() {
+      let node = parseAtom();
+      while (peek().t === 'iop') { next(); node = setIntersect(node, parseAtom()); }
+      return node;
+    }
+
+    function parseUnion() {
+      let node = parseIntersect();
+      while (peek().t === 'uop') { next(); node = setUnion(node, parseIntersect()); }
+      return node;
+    }
+
+    const result = parseUnion();
+    if (peek().t !== 'eof') throw setError('集合末尾有多余内容', peek().pos);
+    if (setCache.size > 240) setCache.clear();
+    setCache.set(key, result);
+    return result;
+  }
+
+  function normalizeSet(input) {
+    const comps = (input && input.comps) || [];
+    const intervals = [];
+    const ints = [];
+    const points = [];
+    let all = false;
+    comps.forEach(c => {
+      if (!c) return;
+      if (c.t === 'r') { all = true; return; }
+      if (c.t === 'i') {
+        if (!(c.a < c.b)) {
+          if (Math.abs(c.a - c.b) <= EPS && !c.openA && !c.openB && Number.isFinite(c.a)) points.push(c.a);
+          return;
+        }
+        intervals.push({ t: 'i', a: c.a, b: c.b, openA: !!c.openA, openB: !!c.openB });
+        return;
+      }
+      if (c.t === 'z') {
+        const lo = c.lo === -Infinity ? -Infinity : Math.round(c.lo);
+        const hi = c.hi === Infinity ? Infinity : Math.round(c.hi);
+        if (lo <= hi) ints.push({ t: 'z', lo, hi });
+        return;
+      }
+      if (c.t === 'p') {
+        (c.vs || []).forEach(v => { if (Number.isFinite(v)) points.push(v); });
+      }
+    });
+    if (all) return { comps: [{ t: 'r' }] };
+
+    intervals.sort((x, y) => (x.a - y.a) || (Number(x.openA) - Number(y.openA)));
+    const merged = [];
+    intervals.forEach(iv => {
+      const last = merged[merged.length - 1];
+      if (!last) { merged.push(iv); return; }
+      const overlap = iv.a < last.b - EPS;
+      const touch = Math.abs(iv.a - last.b) <= EPS;
+      if (overlap || (touch && !(last.openB && iv.openA))) {
+        if (iv.b > last.b + EPS) { last.b = iv.b; last.openB = iv.openB; }
+        else if (Math.abs(iv.b - last.b) <= EPS) last.openB = last.openB && iv.openB;
+        return;
+      }
+      merged.push(iv);
+    });
+
+    ints.sort((x, y) => x.lo - y.lo);
+    const mergedInts = [];
+    ints.forEach(z => {
+      const last = mergedInts[mergedInts.length - 1];
+      if (last && z.lo <= last.hi + 1) {
+        if (z.hi > last.hi) last.hi = z.hi;
+        return;
+      }
+      mergedInts.push({ t: 'z', lo: z.lo, hi: z.hi });
+    });
+
+    const uniq = [];
+    points.sort((a, b) => a - b).forEach(v => {
+      if (uniq.length && Math.abs(uniq[uniq.length - 1] - v) <= EPS) return;
+      uniq.push(v);
+    });
+    const kept = uniq.filter(v =>
+      !merged.some(iv => intervalHas(iv, v)) && !mergedInts.some(z => compContains(z, v))
+    );
+    const out = merged.concat(mergedInts);
+    if (kept.length) out.push({ t: 'p', vs: kept });
+    return { comps: out };
+  }
+
+  function intervalHas(iv, v) {
+    if (iv.openA ? v <= iv.a + EPS : v < iv.a - EPS) return false;
+    if (iv.openB ? v >= iv.b - EPS : v > iv.b + EPS) return false;
+    return true;
+  }
+
+  function compContains(c, v) {
+    if (c.t === 'r') return true;
+    if (c.t === 'i') return intervalHas(c, v);
+    if (c.t === 'z') {
+      if (Math.abs(v - Math.round(v)) > INT_EPS) return false;
+      const k = Math.round(v);
+      return k >= c.lo && k <= c.hi;
+    }
+    if (c.t === 'p') return c.vs.some(p => Math.abs(p - v) <= EPS);
+    return false;
+  }
+
+  function setContains(input, value) {
+    const s = input && input.comps ? input : normalizeSet(input);
+    const v = Number(value);
+    if (!Number.isFinite(v)) return false;
+    return s.comps.some(c => compContains(c, v));
+  }
+
+  function setIsEmpty(input) {
+    return !input || !input.comps || input.comps.length === 0;
+  }
+
+  function setIsAll(input) {
+    return !!(input && input.comps && input.comps.length === 1 && input.comps[0].t === 'r');
+  }
+
+  function setUnion(a, b) {
+    return normalizeSet({
+      comps: normalizeSet(a).comps.concat(normalizeSet(b).comps)
+    });
+  }
+
+  function setIntersect(a, b) {
+    const left = normalizeSet(a).comps;
+    const right = normalizeSet(b).comps;
+    const out = [];
+    left.forEach(x => {
+      right.forEach(y => {
+        compIntersect(x, y).forEach(c => out.push(c));
+      });
+    });
+    return normalizeSet({ comps: out });
+  }
+
+  function intCeil(a, open) {
+    if (a === -Infinity) return -Infinity;
+    if (a === Infinity) return Infinity;
+    return open ? Math.floor(a + INT_EPS) + 1 : Math.ceil(a - INT_EPS);
+  }
+
+  function intFloor(b, open) {
+    if (b === Infinity) return Infinity;
+    if (b === -Infinity) return -Infinity;
+    return open ? Math.ceil(b - INT_EPS) - 1 : Math.floor(b + INT_EPS);
+  }
+
+  function intsInInterval(iv, z) {
+    const lo = Math.max(z.lo, intCeil(iv.a, iv.openA));
+    const hi = Math.min(z.hi, intFloor(iv.b, iv.openB));
+    return lo <= hi ? [{ t: 'z', lo, hi }] : [];
+  }
+
+  function compIntersect(x, y) {
+    if (x.t === 'r') return [y];
+    if (y.t === 'r') return [x];
+    if (x.t === 'i' && y.t === 'i') {
+      let a = x.a;
+      let openA = x.openA;
+      if (y.a > x.a + EPS) { a = y.a; openA = y.openA; }
+      else if (Math.abs(y.a - x.a) <= EPS) openA = x.openA || y.openA;
+      let b = x.b;
+      let openB = x.openB;
+      if (y.b < x.b - EPS) { b = y.b; openB = y.openB; }
+      else if (Math.abs(y.b - x.b) <= EPS) openB = x.openB || y.openB;
+      return rangeCompLocal(a, b, openA, openB);
+    }
+    if (x.t === 'z' && y.t === 'z') {
+      const lo = Math.max(x.lo, y.lo);
+      const hi = Math.min(x.hi, y.hi);
+      return lo <= hi ? [{ t: 'z', lo, hi }] : [];
+    }
+    if (x.t === 'i' && y.t === 'z') return intsInInterval(x, y);
+    if (x.t === 'z' && y.t === 'i') return intsInInterval(y, x);
+    if (x.t === 'p' && y.t === 'p') {
+      const vs = x.vs.filter(v => y.vs.some(w => Math.abs(v - w) <= EPS));
+      return vs.length ? [{ t: 'p', vs }] : [];
+    }
+    if (x.t === 'p') return x.vs.filter(v => compContains(y, v)).map(v => ({ t: 'p', vs: [v] }));
+    if (y.t === 'p') return y.vs.filter(v => compContains(x, v)).map(v => ({ t: 'p', vs: [v] }));
+    return [];
+  }
+
+  function rangeCompLocal(a, b, openA, openB) {
+    if (a > b + EPS) return [];
+    if (Math.abs(a - b) <= EPS) return (openA || openB) ? [] : [{ t: 'p', vs: [a] }];
+    return [{ t: 'i', a, b, openA, openB }];
+  }
+
+  function fmtSetNum(v) {
+    if (v === Infinity) return '∞';
+    if (v === -Infinity) return '-∞';
+    if (Math.abs(v - Math.round(v)) <= 1e-9) return String(Math.round(v));
+    return String(Number(v.toFixed(4)));
+  }
+
+  function formatComp(c) {
+    if (c.t === 'r') return 'ℝ';
+    if (c.t === 'i') {
+      if (c.a === -Infinity && c.b === Infinity) return 'ℝ';
+      return (c.openA ? '(' : '[') +
+        (c.a === -Infinity ? '' : fmtSetNum(c.a)) + ', ' +
+        (c.b === Infinity ? '' : fmtSetNum(c.b)) + (c.openB ? ')' : ']');
+    }
+    if (c.t === 'z') {
+      if (c.lo === -Infinity && c.hi === Infinity) return 'ℤ';
+      if (c.lo === -Infinity) return 'ℤ ≤ ' + fmtSetNum(c.hi);
+      if (c.hi === Infinity) return 'ℤ ≥ ' + fmtSetNum(c.lo);
+      if (c.hi - c.lo <= 8) {
+        const list = [];
+        for (let k = c.lo; k <= c.hi; k++) list.push(k);
+        return '{' + list.join(', ') + '}';
+      }
+      return 'ℤ ∩ [' + fmtSetNum(c.lo) + ', ' + fmtSetNum(c.hi) + ']';
+    }
+    if (c.t === 'p') return '{' + c.vs.map(fmtSetNum).join(', ') + '}';
+    return '∅';
+  }
+
+  function formatSet(input) {
+    const s = normalizeSet(input);
+    if (setIsEmpty(s)) return '∅';
+    return s.comps.map(formatComp).join(' ∪ ');
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 判定条件：表达式 ∈ 取值集合
+   *   condition = { expr: 'n', set: '[1, 1]' }
+   * expr 是由 n / n2 / dx / dy 等变量组成的数值表达式；
+   * set 是区间、整数集与离散点的并 / 交组合。
+   * 旧版（basis + intervals + extras）在读取时转换成集合，附加公式继续生效。
    * ------------------------------------------------------------------ */
 
   function defaultCondition() {
-    return normalizeCondition({
-      basis: 'n',
-      intervals: [{ kind: 'interval', a: 1, b: 1, openA: false, openB: false }],
-      intervalOp: 'and',
-      extras: [],
-      extraOp: 'and',
-      combine: 'and'
+    return normalizeCondition({ expr: 'n', set: '[1, 1]' });
+  }
+
+  function legacySetText(c) {
+    const items = Array.isArray(c.intervals) ? c.intervals : [];
+    const parts = [];
+    items.forEach(iv => {
+      if (!iv || typeof iv !== 'object') return;
+      if (iv.kind === 'integer') { parts.push('ℤ'); return; }
+      let a = numOrNull(iv.a);
+      let b = numOrNull(iv.b);
+      if (a !== null && b !== null && a > b) { const t = a; a = b; b = t; }
+      if (a === null && b === null) { parts.push('ℝ'); return; }
+      parts.push(
+        (iv.openA ? '(' : '[') +
+        (a === null ? '' : fmtSetNum(a)) + ', ' +
+        (b === null ? '' : fmtSetNum(b)) + (iv.openB ? ')' : ']')
+      );
     });
+    if (!parts.length) return 'ℝ';
+    return parts.join(c.intervalOp === 'or' ? ' ∪ ' : ' ∩ ');
   }
 
   function normalizeCondition(input) {
     if (input && input[NORM]) return input;
-    const c = input || {};
-    const intervals = Array.isArray(c.intervals) ? c.intervals.map(iv => {
-      if (!iv || typeof iv !== 'object') return null;
-      if (iv.kind === 'integer') return { kind: 'integer' };
-      let a = numOrNull(iv.a);
-      let b = numOrNull(iv.b);
-      if (a !== null && b !== null && a > b) { const t = a; a = b; b = t; }
-      return {
-        kind: 'interval',
-        a,
-        b,
-        openA: !!iv.openA,
-        openB: !!iv.openB
-      };
-    }).filter(Boolean) : [];
+    const c = input && typeof input === 'object' ? input : {};
+    const legacy = Array.isArray(c.intervals) || c.basis === 'n' || c.basis === 'n2';
+    let expr;
+    let setText;
+    let hasBase = true;
+    if (legacy) {
+      expr = c.basis === 'n2' ? 'n2' : 'n';
+      setText = legacySetText(c);
+      hasBase = Array.isArray(c.intervals) && c.intervals.length > 0;
+    } else {
+      expr = String(c.expr == null ? '' : c.expr).trim();
+      if (c.set && typeof c.set === 'object' && Array.isArray(c.set.comps)) {
+        setText = formatSet(c.set);
+      } else {
+        setText = String(c.set == null ? '' : c.set).trim();
+      }
+      if (!expr) expr = 'n';
+      if (!setText) setText = 'ℝ';
+      if (c.hasBase === false) hasBase = false;
+    }
     const extras = Array.isArray(c.extras)
       ? c.extras.map(s => String(s == null ? '' : s).trim()).filter(Boolean)
       : [];
+    let set = { comps: [] };
+    let setErrorText = '';
+    try {
+      set = parseSet(setText);
+    } catch (err) {
+      setErrorText = err.message;
+    }
+    let exprErrorText = '';
+    try {
+      compileExpr(expr);
+    } catch (err) {
+      exprErrorText = err.message;
+    }
     const out = {
-      basis: c.basis === 'n2' ? 'n2' : 'n',
-      intervals,
-      intervalOp: c.intervalOp === 'or' ? 'or' : 'and',
+      expr,
+      setText,
+      set,
+      setError: setErrorText,
+      exprError: exprErrorText,
       extras,
       extraOp: c.extraOp === 'or' ? 'or' : 'and',
-      combine: c.combine === 'or' ? 'or' : 'and'
+      combine: c.combine === 'or' ? 'or' : 'and',
+      legacy,
+      hasBase
     };
     Object.defineProperty(out, NORM, { value: true, enumerable: false });
+    Object.defineProperty(out, 'toJSON', {
+      value: function () {
+        const json = { expr: out.expr, set: out.setError ? out.setText : formatSet(out.set) };
+        if (out.extras.length) {
+          json.extras = out.extras.slice();
+          json.extraOp = out.extraOp;
+          json.combine = out.combine;
+        }
+        if (!out.hasBase) json.hasBase = false;
+        return json;
+      },
+      enumerable: false
+    });
     return out;
-  }
-
-  function intervalMatches(iv, value) {
-    if (iv.kind === 'integer') {
-      return Math.abs(value - Math.round(value)) < 1e-7;
-    }
-    const a = iv.a;
-    const b = iv.b;
-    if (a === null && b === null) return true;
-    if (a !== null) {
-      if (iv.openA ? value <= a + EPS : value < a - EPS) return false;
-    }
-    if (b !== null) {
-      if (iv.openB ? value >= b - EPS : value > b + EPS) return false;
-    }
-    return true;
   }
 
   function exprVarsFromMetrics(m) {
@@ -632,54 +1063,112 @@
     };
   }
 
+  function exprLabel(expr) {
+    const e = String(expr == null ? 'n' : expr).trim() || 'n';
+    return /^[A-Za-z_][A-Za-z0-9_]*$/.test(e) ? e : '（' + e + '）';
+  }
+
+  function conditionValue(cond, vars) {
+    try {
+      const v = evaluateExpression(cond.expr, vars);
+      return typeof v === 'number' ? v : NaN;
+    } catch (_) {
+      return NaN;
+    }
+  }
+
   function evalCondition(input, metrics) {
     const cond = normalizeCondition(input);
-    const value = cond.basis === 'n2' ? metrics.n2 : metrics.n;
-    let intervalResult = null;
-    if (cond.intervals.length) {
-      const results = cond.intervals.map(iv => intervalMatches(iv, value));
-      intervalResult = cond.intervalOp === 'or' ? results.some(Boolean) : results.every(Boolean);
+    const vars = exprVarsFromMetrics(metrics);
+    let base = null;
+    if (cond.hasBase) {
+      if (cond.exprError || cond.setError) base = false;
+      else base = setContains(cond.set, conditionValue(cond, vars));
     }
     let extraResult = null;
     if (cond.extras.length) {
-      const vars = exprVarsFromMetrics(metrics);
       const results = cond.extras.map(src => {
-        const v = evaluateExpression(src, vars);
-        return truthy(v);
+        try { return truthy(evaluateExpression(src, vars)); } catch (_) { return false; }
       });
       extraResult = cond.extraOp === 'or' ? results.some(Boolean) : results.every(Boolean);
     }
-    if (intervalResult === null && extraResult === null) return true;
-    if (intervalResult === null) return extraResult;
-    if (extraResult === null) return intervalResult;
-    return cond.combine === 'or' ? (intervalResult || extraResult) : (intervalResult && extraResult);
-  }
-
-  function intervalLabel(iv, basis) {
-    const v = basis === 'n2' ? 'n²' : 'n';
-    if (iv.kind === 'integer') return v + ' ∈ ℤ';
-    const a = iv.a;
-    const b = iv.b;
-    if (a === null && b === null) return v + ' ∈ ℝ';
-    if (a === null) return v + ' ' + (iv.openB ? '<' : '≤') + ' ' + fmtNum(b);
-    if (b === null) return v + ' ' + (iv.openA ? '>' : '≥') + ' ' + fmtNum(a);
-    if (Math.abs(a - b) < 1e-12 && !iv.openA && !iv.openB) return v + ' = ' + fmtNum(a);
-    return v + ' ∈ ' + (iv.openA ? '(' : '[') + fmtNum(a) + ', ' + fmtNum(b) + (iv.openB ? ')' : ']');
+    if (base === null && extraResult === null) return true;
+    if (base === null) return extraResult;
+    if (extraResult === null) return base;
+    return cond.combine === 'or' ? (base || extraResult) : (base && extraResult);
   }
 
   function describeCondition(input) {
     const cond = normalizeCondition(input);
-    const parts = cond.intervals.map(iv => intervalLabel(iv, cond.basis));
-    let base = parts.join(cond.intervalOp === 'or' ? ' 或 ' : ' 且 ');
-    let extra = cond.extras.map(e => '(' + e + ')').join(cond.extraOp === 'or' ? ' 或 ' : ' 且 ');
-    if (base && extra) return base + (cond.combine === 'or' ? ' 或 ' : ' 且 ') + extra;
-    return base || extra || '任意距离';
+    let base;
+    if (cond.exprError) {
+      base = '条件无效';
+    } else if (cond.setError) {
+      base = '条件无效（' + cond.setError.replace(/^集合有误：/, '') + '）';
+    } else if (setIsEmpty(cond.set)) {
+      base = exprLabel(cond.expr) + ' ∈ ∅';
+    } else if (setIsAll(cond.set)) {
+      base = '任意距离';
+    } else {
+      const comps = cond.set.comps;
+      if (comps.length === 1 && comps[0].t === 'p' && comps[0].vs.length === 1) {
+        base = exprLabel(cond.expr) + ' = ' + fmtSetNum(comps[0].vs[0]);
+      } else {
+        base = exprLabel(cond.expr) + ' ∈ ' + formatSet(cond.set);
+      }
+    }
+    if (!cond.extras.length) {
+      return (cond.legacy && !cond.hasBase) ? '任意距离' : base;
+    }
+    const extra = cond.extras.map(e => '(' + e + ')').join(cond.extraOp === 'or' ? ' 或 ' : ' 且 ');
+    if (!cond.hasBase) return extra;
+    return base + (cond.combine === 'or' ? ' 或 ' : ' 且 ') + extra;
   }
 
   function conditionIsPermissive(input) {
     const cond = normalizeCondition(input);
-    if (!cond.intervals.length && !cond.extras.length) return true;
-    return false;
+    if (cond.extras.length) return false;
+    if (cond.exprError || cond.setError) return false;
+    return setIsAll(cond.set) || !cond.hasBase;
+  }
+
+  function conditionWarnings(input) {
+    const cond = normalizeCondition(input);
+    const warnings = [];
+    if (cond.exprError) {
+      warnings.push(cond.exprError);
+    } else {
+      const vars = {};
+      EXPR_VARS.forEach(k => { vars[k] = 1; });
+      try {
+        const v = evaluateExpression(cond.expr, vars);
+        if (typeof v !== 'number') warnings.push('取值表达式必须是一个数值，不能是比较或逻辑式。');
+        else if (!Number.isFinite(v)) warnings.push('取值表达式在这些变量下算不出有限数值，请检查除零等情况。');
+      } catch (err) {
+        warnings.push(err.message);
+      }
+    }
+    if (cond.setError) {
+      warnings.push(cond.setError);
+    } else if (setIsEmpty(cond.set)) {
+      warnings.push('这个集合没有任何取值，会没有任何合法位移。');
+    } else if (setIsAll(cond.set)) {
+      warnings.push('集合是全体实数，等同于不限距离。');
+    }
+    cond.set.comps.forEach(c => {
+      if (c.t === 'i' && (c.a === -Infinity || c.b === Infinity)) {
+        warnings.push('区间有一端没有边界，接近不限距离。');
+      }
+      if (c.t === 'z') {
+        warnings.push('整数集只接受恰好为整数的取值，例如 √5 不算整数。');
+      }
+    });
+    cond.extras.forEach(src => {
+      const res = validateExpression(src);
+      if (!res.ok) warnings.push(res.error);
+      else if (!expressionIsBoolean(src)) warnings.push('附加公式「' + src + '」不是布尔比较式，可能不会按预期筛选。');
+    });
+    return warnings;
   }
 
   /**
@@ -732,32 +1221,33 @@
   function answerCheck(answer, wordId) {
     if (!answer) return '';
     const checks = answer.checks && typeof answer.checks === 'object' ? answer.checks : {};
-    if (wordId && checks[wordId]) return String(checks[wordId]).trim();
-    return String(answer.check || '').trim();
+    if (wordId && checks[wordId] !== undefined && checks[wordId] !== '') return checks[wordId];
+    return answer.check || '';
   }
 
-  function conditionWarnings(input) {
-    const cond = normalizeCondition(input);
-    const warnings = [];
-    if (!cond.intervals.length && !cond.extras.length) warnings.push('当前条件允许任意距离。');
-    cond.intervals.forEach(iv => {
-      if (iv.kind === 'integer' && cond.basis === 'n2') {
-        warnings.push('在 n² 模式下，“整数距离”条件恒为真。');
+  function normalizeCheck(input) {
+    if (input == null || input === '') return null;
+    if (typeof input === 'object') {
+      const expr = String(input.expr == null ? 'n' : input.expr).trim() || 'n';
+      const setText = String(input.set == null ? '' : input.set).trim() || 'ℝ';
+      let set = { comps: [] };
+      let error = '';
+      try {
+        set = parseSet(setText);
+      } catch (err) {
+        error = err.message;
       }
-      if (iv.kind === 'integer' && cond.basis === 'n') {
-        warnings.push('“n 为整数”只接受完全平方距离，例如 1、4、9。');
-      }
-      if (iv.kind !== 'integer' && iv.a === null && iv.b === null) warnings.push('有一个区间没有任何边界，等同于不限距离。');
-      if (iv.kind !== 'integer' && iv.a !== null && iv.b !== null && iv.a === iv.b && (iv.openA || iv.openB)) {
-        warnings.push('同一个端点同时开区间会排除所有值。');
-      }
-    });
-    cond.extras.forEach(src => {
-      const res = validateExpression(src);
-      if (!res.ok) warnings.push(res.error);
-      else if (!expressionIsBoolean(src)) warnings.push('附加公式「' + src + '」不是布尔比较式，可能不会按预期筛选。');
-    });
-    return warnings;
+      return { kind: 'set', expr, setText, set, error };
+    }
+    const text = String(input).trim();
+    return text ? { kind: 'bool', text } : null;
+  }
+
+  function checkText(value) {
+    const spec = normalizeCheck(value);
+    if (!spec) return '';
+    if (spec.kind === 'bool') return spec.text;
+    return describeCondition({ expr: spec.expr, set: spec.setText });
   }
 
   /* ------------------------------------------------------------------ *
@@ -903,8 +1393,15 @@
     const rawChecks = input.checks && typeof input.checks === 'object' ? input.checks : {};
     Object.keys(rawChecks).forEach(wordId => {
       if (!/^[A-Za-z0-9_-]{1,64}$/.test(wordId) || wordId === '__proto__' || wordId === 'prototype' || wordId === 'constructor') return;
-      const expr = String(rawChecks[wordId] == null ? '' : rawChecks[wordId]).trim();
-      if (expr) checks[wordId] = expr;
+      const raw = rawChecks[wordId];
+      if (raw && typeof raw === 'object') {
+        const expr = String(raw.expr == null ? 'n' : raw.expr).trim().slice(0, 200) || 'n';
+        const setText = String(raw.set == null ? '' : raw.set).trim().slice(0, 200) || 'ℝ';
+        checks[wordId] = { expr, set: setText };
+      } else {
+        const text = String(raw == null ? '' : raw).trim().slice(0, 200);
+        if (text) checks[wordId] = text;
+      }
     });
     return {
       format: 'word-gunmu-answer',
@@ -1230,15 +1727,24 @@
   }
 
   /**
-   * 开发端“等价整数关系”校验：把校验公式和判定条件在所有可达位移上逐一比较。
+   * 开发端“等价关系”校验：把作者写的等价条件与判定条件在所有可达位移上逐一比较。
    */
-  function checkEquivalence(puzzle, checkExpr, condition) {
-    const expr = String(checkExpr || '').trim();
-    if (!expr) return { ok: false, error: '未填写校验公式。' };
-    try {
-      compileExpr(expr);
-    } catch (err) {
-      return { ok: false, error: err.message };
+  function checkEquivalence(puzzle, checkValue, condition) {
+    const spec = normalizeCheck(checkValue);
+    if (!spec) return { ok: false, error: '未填写等价条件。' };
+    if (spec.kind === 'set') {
+      if (spec.error) return { ok: false, error: spec.error };
+      try {
+        compileExpr(spec.expr);
+      } catch (err) {
+        return { ok: false, error: err.message };
+      }
+    } else {
+      try {
+        compileExpr(spec.text);
+      } catch (err) {
+        return { ok: false, error: err.message };
+      }
     }
     const W = puzzle.width;
     const H = puzzle.height;
@@ -1260,7 +1766,12 @@
             let expected = false;
             let error = null;
             try {
-              expected = truthy(evaluateExpression(expr, exprVarsFromMetrics(m)));
+              if (spec.kind === 'set') {
+                const value = evaluateExpression(spec.expr, exprVarsFromMetrics(m));
+                expected = typeof value === 'number' && setContains(spec.set, value);
+              } else {
+                expected = truthy(evaluateExpression(spec.text, exprVarsFromMetrics(m)));
+              }
             } catch (err) {
               error = err.message;
             }
@@ -1283,7 +1794,7 @@
       total,
       mismatches,
       message: mismatches.length === 0
-        ? '校验公式与判定条件在 ' + total + ' 种位移上完全等价。'
+        ? '等价条件与判定条件在 ' + total + ' 种位移上完全等价。'
         : '发现 ' + mismatches.length + (mismatches.length >= 200 ? '（已达上限）' : '') + ' 种位移不一致。'
     };
   }
@@ -1432,7 +1943,9 @@
     sameDirection, firstTurnIndex, pathIsStraight,
     compileExpr, evaluateExpression, validateExpression, expressionIsBoolean,
     normalizeCondition, defaultCondition, evalCondition, describeCondition,
-    conditionIsPermissive, conditionWarnings, intervalMatches,
+    conditionIsPermissive, conditionWarnings, parseSet, formatSet, setContains,
+    normalizeSet, setUnion, setIntersect, setIsEmpty, setIsAll, fmtSetNum,
+    normalizeCheck, checkText,
     wordCondition, categoryName, categoriesInOrder, groupWordsByCategory, answerCheck,
     emptyLetters, normalizeLetters, newPuzzle, normalizePuzzle,
     normalizeAnswer, emptyAnswer, totalRequired, puzzleStats,

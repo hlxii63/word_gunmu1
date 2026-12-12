@@ -1544,69 +1544,67 @@
       return;
     }
     state.selectedWordId = word.id;
-    // 必须深拷贝：normalizeCondition 对已归一化对象会原样返回，
-    // 直接编辑 draft 会在“取消”时也悄悄改掉当前单词。
-    let draft = C.deepClone(C.wordCondition(p, word));
+    const current = C.wordCondition(p, word);
+    const currentCheck = C.normalizeCheck(C.answerCheck(state.answer, word.id));
+    const legacyCheck = currentCheck && currentCheck.kind === 'bool' ? currentCheck.text : '';
+    const draft = {
+      expr: current.expr,
+      set: current.setText,
+      checkExpr: currentCheck && currentCheck.kind === 'set' ? currentCheck.expr : '',
+      checkSet: currentCheck && currentCheck.kind === 'set' ? currentCheck.setText : ''
+    };
+    const original = JSON.stringify(draft);
     let wrapDraft = p.wrap;
-    let checkExpr = C.answerCheck(state.answer, word.id);
-    const originalCondition = C.normalizeCondition(draft);
+
+    const exprTemplates = [
+      ['n', 'n'],
+      ['n2', 'n²'],
+      ['dx', 'dx'],
+      ['adx + ady', '|dx|+|dy|'],
+      ['n * 2', '2n'],
+      ['dx - dy', 'dx−dy']
+    ];
+    const setTemplates = [
+      ['[1, 1]', 'n = 1'],
+      ['[2, 3]', '2～3'],
+      ['ℤ', '整数'],
+      ['{1, 3, 5}', '1、3、5'],
+      ['[1, 2] ∪ [4, 5]', '两段'],
+      ['ℤ ∩ [2, 5]', '2～5 的整数']
+    ];
 
     const body =
       '<div class="callout callout-info" style="margin:0 0 14px">' + UI.icon('info', 17) +
-        '<span>这里只设置 <strong class="mono">' + UI.escapeHtml(word.text) + '</strong> 的距离条件；其它单词的条件互不影响。</span>' +
+        '<span>这里只设置 <strong class="mono">' + UI.escapeHtml(word.text) + '</strong> 的条件：先写一条取值表达式，再写它允许落在哪个集合里。其它单词互不影响。</span>' +
       '</div>' +
+      (current.extras.length
+        ? '<div class="callout callout-tip" style="margin:0 0 14px">' + UI.icon('info', 17) +
+          '<span>这个单词的旧条件里还有 ' + current.extras.length + ' 条附加公式；应用后会统一换成「表达式 ∈ 集合」，请把它们改写成集合或表达式。</span></div>'
+        : '') +
       '<div class="cond-section">' +
-        '<h3><span class="num">1</span>距离基准与边界</h3>' +
-        '<div class="desc">区间和公式都会按这个基准计算。选择 n² 时可以直接写 5、8 这类整数。</div>' +
-        '<div class="callout callout-tip" style="margin:0 0 12px">' + UI.icon('info', 17) +
-          '<span>「' + UI.escapeHtml(word.text) + '」必须是<strong>直线连法</strong>，不能转弯；这里设置的是它每一步距离要满足的条件。</span>' +
-        '</div>' +
-        '<div class="btn-row" style="justify-content:space-between">' +
-          '<div class="btn-group" id="basisGroup">' +
-            '<button class="btn" type="button" data-basis="n" aria-pressed="' + (draft.basis === 'n') + '">距离 n</button>' +
-            '<button class="btn" type="button" data-basis="n2" aria-pressed="' + (draft.basis === 'n2') + '">距离平方 n²</button>' +
-          '</div>' +
-          '<label class="check"><input type="checkbox" id="wrapToggle" ' + (wrapDraft ? 'checked' : '') + '><span>允许穿越边界 <small>整关共用，取绝对值最小的等价位移</small></span></label>' +
-        '</div>' +
-      '</div>' +
-      '<div class="cond-section">' +
-        '<h3><span class="num">2</span>距离区间</h3>' +
-        '<div class="desc">支持闭/开区间与单边区间；「' + UI.escapeHtml(word.text) + '」的每一步都必须满足这里的整体条件。</div>' +
+        '<h3><span class="num">1</span>取值表达式</h3>' +
+        '<div class="desc">用 <span class="mono">n</span>（本步距离）、<span class="mono">dx / dy</span>（坐标差）、<span class="mono">adx / ady</span>（绝对值）、<span class="mono">n2</span>（距离平方）写一条数值式。</div>' +
+        '<input class="input formula-input mono" id="condExpr" value="' + UI.escapeHtml(draft.expr) + '" placeholder="例如 n" spellcheck="false">' +
         '<div class="template-row">' +
-          '<button class="template-btn" type="button" data-template="n1">n = 1</button>' +
-          '<button class="template-btn" type="button" data-template="n2_5">n² = 5</button>' +
-          '<button class="template-btn" type="button" data-template="range">n ∈ [2, 3]</button>' +
-          '<button class="template-btn" type="button" data-template="any">不限距离</button>' +
+          exprTemplates.map(([value, label]) =>
+            '<button class="template-btn mono" type="button" data-tpl-expr="' + UI.escapeHtml(value) + '">' + UI.escapeHtml(label) + '</button>'
+          ).join('') +
         '</div>' +
-        '<div class="interval-list" id="intervalList"></div>' +
-        '<div class="cond-add-row">' +
-          '<button class="btn btn-ghost btn-sm" type="button" data-cact="add-interval">' + UI.icon('plus', 14) + '添加区间</button>' +
-          '<button class="btn btn-ghost btn-sm" type="button" data-cact="add-integer">' + UI.icon('plus', 14) + '整数距离 Z</button>' +
-          '<span class="btn-group" id="intervalOp" style="margin-left:auto">' +
-            '<button class="btn" type="button" data-iop="and" aria-pressed="' + (draft.intervalOp === 'and') + '">全部满足</button>' +
-            '<button class="btn" type="button" data-iop="or" aria-pressed="' + (draft.intervalOp === 'or') + '">任一满足</button>' +
-          '</span>' +
+        '<div class="btn-row" style="margin-top:11px">' +
+          '<label class="check"><input type="checkbox" id="wrapToggle" ' + (wrapDraft ? 'checked' : '') + '>' +
+            '<span>允许穿越边界 <small>整关共用，取绝对值最小的等价位移</small></span></label>' +
         '</div>' +
       '</div>' +
       '<div class="cond-section">' +
-        '<h3><span class="num">3</span>附加算术条件</h3>' +
-        '<div class="desc">可用变量：<span class="mono">dx, dy, adx, ady, n, n2</span>；运算符 <span class="mono">+ - * / % ^ &lt; &lt;= &gt; &gt;= == != &amp;&amp; || !</span>；函数 <span class="mono">abs, sqrt, min, max, floor, ceil, round, sign</span>。用公式可以做奇偶、方向、步长等额外限制。</div>' +
-        '<div class="formula-list" id="extraList"></div>' +
-        '<div class="cond-add-row">' +
-          '<button class="btn btn-ghost btn-sm" type="button" data-cact="add-extra">' + UI.icon('plus', 14) + '添加公式</button>' +
-          '<span class="btn-group" id="extraOp">' +
-            '<button class="btn" type="button" data-eop="and" aria-pressed="' + (draft.extraOp === 'and') + '">全部满足</button>' +
-            '<button class="btn" type="button" data-eop="or" aria-pressed="' + (draft.extraOp === 'or') + '">任一满足</button>' +
-          '</span>' +
+        '<h3><span class="num">2</span>允许的集合</h3>' +
+        '<div class="desc">区间 <span class="mono">[a, b]</span> <span class="mono">(a, b]</span>（单边写 <span class="mono">[2, )</span>）；整数集 <span class="mono">ℤ</span>；离散点 <span class="mono">{1, 3, 5}</span> 或 <span class="mono">{1..9}</span>。用 <span class="mono">∪</span> 取并、<span class="mono">∩</span> 取交，可用括号随意组合，例如 <span class="mono">([1, 2] ∪ [5, 6]) ∩ ℤ</span>。</div>' +
+        '<input class="input formula-input mono" id="condSet" value="' + UI.escapeHtml(draft.set) + '" placeholder="例如 [1, 1]" spellcheck="false">' +
+        '<div class="template-row">' +
+          setTemplates.map(([value, label]) =>
+            '<button class="template-btn mono" type="button" data-tpl-set="' + UI.escapeHtml(value) + '">' + UI.escapeHtml(label) + '</button>'
+          ).join('') +
         '</div>' +
-      '</div>' +
-      '<div class="cond-section">' +
-        '<h3><span class="num">4</span>区间与公式的组合</h3>' +
-        '<div class="desc">决定距离区间与附加公式之间是交集还是并集。</div>' +
-        '<div class="btn-group" id="combineGroup">' +
-          '<button class="btn" type="button" data-combine="and" aria-pressed="' + (draft.combine === 'and') + '">同时满足（且）</button>' +
-          '<button class="btn" type="button" data-combine="or" aria-pressed="' + (draft.combine === 'or') + '">任一满足（或）</button>' +
-        '</div>' +
+        '<div class="tiny muted mono" id="setCanon" style="margin-top:7px"></div>' +
       '</div>' +
       '<div class="summary-box" id="condPreview"></div>' +
       '<ul class="warn-list" id="condWarnings"></ul>' +
@@ -1616,19 +1614,27 @@
         '<div class="offset-preview" id="offsetPreview"></div>' +
       '</div>' +
       '<div class="cond-section">' +
-        '<h3><span class="num">5</span>内部校验公式（玩家不可见）</h3>' +
-        '<div class="desc">可选。写一个与「' + UI.escapeHtml(word.text) + '」条件等价的公式，例如 <span class="mono">dx*dx + dy*dy == 5</span>；系统会在所有可能位移上逐一比对，帮助检查 n 的计算是否正确。试玩页不会显示这里的内容。</div>' +
-        '<input class="input formula-input" id="checkExpr" value="' + UI.escapeHtml(checkExpr) + '" placeholder="例如 dx*dx + dy*dy == 5" spellcheck="false">' +
+        '<h3><span class="num">3</span>等价条件（内部校验，玩家不可见）</h3>' +
+        '<div class="desc">可选。用同样的「表达式 ∈ 集合」再写一遍，系统会在所有可能位移上逐一比对，帮助检查条件写得对不对。</div>' +
+        (legacyCheck
+          ? '<div class="tiny muted mono" style="margin-bottom:7px">旧版布尔公式：' + UI.escapeHtml(legacyCheck) + '（应用后会被替换）</div>'
+          : '') +
+        '<div class="check-row">' +
+          '<input class="input mono" id="checkExpr" value="' + UI.escapeHtml(draft.checkExpr) + '" placeholder="表达式，例如 n" spellcheck="false">' +
+          '<span class="eq mono">∈</span>' +
+          '<input class="input mono" id="checkSet" value="' + UI.escapeHtml(draft.checkSet) + '" placeholder="集合，例如 [1, 1]" spellcheck="false">' +
+        '</div>' +
         '<div class="btn-row" style="margin-top:8px">' +
           '<button class="btn btn-ghost btn-sm" type="button" data-cact="check-equiv">' + UI.icon('target', 15) + '校验等价性</button>' +
         '</div>' +
         '<div id="equivResult" style="margin-top:8px"></div>' +
       '</div>';
 
-    let previewTimer = null;
+    let offsetTimer = null;
+
     const modal = UI.openModal({
       title: '判定条件 · ' + word.text,
-      eyebrow: word.text + ' 的距离规则',
+      eyebrow: word.text + ' 的取值规则',
       className: 'modal-wide',
       body,
       actions: [
@@ -1642,119 +1648,69 @@
       ],
       onMount: ctx => {
         const bodyEl = ctx.body;
-        renderIntervalList(bodyEl);
-        renderExtraList(bodyEl);
-        refreshSummary(bodyEl);
-        bindConditionEvents(bodyEl);
+        if (bodyEl.querySelector('#condExpr')) bodyEl.querySelector('#condExpr').value = draft.expr;
+        if (bodyEl.querySelector('#condSet')) bodyEl.querySelector('#condSet').value = draft.set;
+        bindEvents(bodyEl);
+        refresh(bodyEl);
       }
     });
 
-    function renderIntervalList(bodyEl) {
-      const host = bodyEl.querySelector('#intervalList');
-      if (!draft.intervals.length) {
-        host.innerHTML = '<div class="interval-empty">还没有距离区间。不加区间时只看附加公式；两者都为空则允许任意距离。</div>';
-        return;
+    function readInputs(bodyEl) {
+      const exprEl = bodyEl.querySelector('#condExpr');
+      const setEl = bodyEl.querySelector('#condSet');
+      const ce = bodyEl.querySelector('#checkExpr');
+      const cs = bodyEl.querySelector('#checkSet');
+      if (exprEl) draft.expr = exprEl.value;
+      if (setEl) draft.set = setEl.value;
+      if (ce) draft.checkExpr = ce.value;
+      if (cs) draft.checkSet = cs.value;
+    }
+
+    function currentCondition() {
+      return C.normalizeCondition({ expr: draft.expr, set: draft.set });
+    }
+
+    function refresh(bodyEl) {
+      const cond = currentCondition();
+      const preview = bodyEl.querySelector('#condPreview');
+      if (preview) {
+        preview.innerHTML =
+          '<span class="label">玩家将看到</span>' +
+          UI.escapeHtml(C.describeCondition(cond)) +
+          (wrapDraft ? ' <span class="chip gold" style="height:20px;font-size:10px;margin-left:4px">可穿越边界 *</span>' : '');
       }
-      host.innerHTML = draft.intervals.map((iv, index) => {
-        if (iv.kind === 'integer') {
-          return '<div class="interval-row integer-row" data-index="' + index + '">' +
-            '<span class="row-label">#' + (index + 1) + '</span>' +
-            '<span class="mono">' + (draft.basis === 'n2' ? 'n² ∈ ℤ' : 'n ∈ ℤ') + '</span>' +
-            '<span class="muted tiny">' + (draft.basis === 'n2' ? '（n² 总是整数，此条件恒真）' : '只接受整数距离，例如 1、2、3') + '</span>' +
-            '<button class="icon-btn sm danger" type="button" style="margin-left:auto" data-cact="remove-interval" data-index="' + index + '" aria-label="删除区间">' + UI.icon('x', 14) + '</button>' +
-          '</div>';
-        }
-        return '<div class="interval-row" data-index="' + index + '">' +
-          '<span class="row-label">#' + (index + 1) + '</span>' +
-          '<input class="input" type="number" step="0.1" data-iv-field="a" value="' + (iv.a === null ? '' : iv.a) + '" placeholder="下界" aria-label="区间下界">' +
-          '<span class="sep">～</span>' +
-          '<input class="input" type="number" step="0.1" data-iv-field="b" value="' + (iv.b === null ? '' : iv.b) + '" placeholder="上界" aria-label="区间上界">' +
-          '<label class="open-toggle" title="下界是否开放"><input type="checkbox" data-iv-field="openA" ' + (iv.openA ? 'checked' : '') + '>开</label>' +
-          '<label class="open-toggle" title="上界是否开放"><input type="checkbox" data-iv-field="openB" ' + (iv.openB ? 'checked' : '') + '>开</label>' +
-          '<button class="icon-btn sm danger" type="button" style="margin-left:auto" data-cact="remove-interval" data-index="' + index + '" aria-label="删除区间">' + UI.icon('x', 14) + '</button>' +
-        '</div>';
-      }).join('');
-    }
-
-    function renderExtraList(bodyEl) {
-      const host = bodyEl.querySelector('#extraList');
-      if (!draft.extras.length) {
-        host.innerHTML = '<div class="interval-empty">没有附加公式。只靠上面的距离区间也可以。</div>';
-        return;
+      const canon = bodyEl.querySelector('#setCanon');
+      if (canon) {
+        if (cond.setError) canon.textContent = cond.setError;
+        else if (C.setIsEmpty(cond.set)) canon.textContent = '集合为空：不会有任何合法位移。';
+        else canon.textContent = '规范化：' + C.formatSet(cond.set);
       }
-      host.innerHTML = draft.extras.map((src, index) =>
-        '<div class="formula-row" data-extra-index="' + index + '">' +
-          '<input class="input" data-extra-input="1" value="' + UI.escapeHtml(src) + '" placeholder="例如 dx % 2 == 0" spellcheck="false">' +
-          '<button class="icon-btn sm danger" type="button" data-cact="remove-extra" data-index="' + index + '" aria-label="删除公式">' + UI.icon('x', 14) + '</button>' +
-        '</div>'
-      ).join('');
-    }
-
-    function readDraft(bodyEl) {
-      bodyEl.querySelectorAll('#intervalList [data-index]').forEach(row => {
-        const index = Number(row.dataset.index);
-        const iv = draft.intervals[index];
-        if (!iv || iv.kind === 'integer') return;
-        const a = row.querySelector('[data-iv-field="a"]');
-        const b = row.querySelector('[data-iv-field="b"]');
-        const oa = row.querySelector('[data-iv-field="openA"]');
-        const ob = row.querySelector('[data-iv-field="openB"]');
-        if (a) iv.a = a.value === '' ? null : Number(a.value);
-        if (b) iv.b = b.value === '' ? null : Number(b.value);
-        if (oa) iv.openA = oa.checked;
-        if (ob) iv.openB = ob.checked;
-      });
-      bodyEl.querySelectorAll('[data-extra-index]').forEach(row => {
-        const index = Number(row.dataset.extraIndex);
-        const input = row.querySelector('[data-extra-input]');
-        if (input) draft.extras[index] = input.value;
-      });
-    }
-
-    function updateToggles(bodyEl) {
-      bodyEl.querySelectorAll('[data-basis]').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.basis === draft.basis)));
-      bodyEl.querySelectorAll('[data-iop]').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.iop === draft.intervalOp)));
-      bodyEl.querySelectorAll('[data-eop]').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.eop === draft.extraOp)));
-      bodyEl.querySelectorAll('[data-combine]').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.combine === draft.combine)));
-    }
-
-    function refreshSummary(bodyEl) {
-      const normalized = C.normalizeCondition({
-        basis: draft.basis,
-        intervals: draft.intervals,
-        intervalOp: draft.intervalOp,
-        extras: draft.extras.filter(Boolean),
-        extraOp: draft.extraOp,
-        combine: draft.combine
-      });
-      bodyEl.querySelector('#condPreview').innerHTML =
-        '<span class="label">玩家将看到</span>' +
-        UI.escapeHtml(C.describeCondition(normalized)) +
-        (wrapDraft ? ' <span class="chip gold" style="height:20px;font-size:10px;margin-left:4px">可穿越边界 *</span>' : '');
-      const warnings = C.conditionWarnings(normalized);
-      bodyEl.querySelector('#condWarnings').innerHTML = warnings.map(w => '<li>' + UI.escapeHtml(w) + '</li>').join('');
-      updateToggles(bodyEl);
-      clearTimeout(previewTimer);
-      previewTimer = setTimeout(() => {
+      const warnings = bodyEl.querySelector('#condWarnings');
+      if (warnings) {
+        warnings.innerHTML = C.conditionWarnings(cond)
+          .map(w => '<li>' + UI.escapeHtml(w) + '</li>').join('');
+      }
+      clearTimeout(offsetTimer);
+      offsetTimer = setTimeout(() => {
         if (!document.body.contains(bodyEl)) return;
-        readDraft(bodyEl);
-        renderOffsetPreview(bodyEl);
-      }, 120);
+        renderOffsets(bodyEl);
+      }, 140);
     }
 
-    function renderOffsetPreview(bodyEl) {
-      const normalized = C.normalizeCondition({
-        basis: draft.basis,
-        intervals: draft.intervals,
-        intervalOp: draft.intervalOp,
-        extras: draft.extras.filter(Boolean),
-        extraOp: draft.extraOp,
-        combine: draft.combine
-      });
+    function renderOffsets(bodyEl) {
+      const cond = currentCondition();
+      const host = bodyEl.querySelector('#offsetPreview');
+      const caption = bodyEl.querySelector('#offsetCaption');
+      if (!host) return;
+      if (cond.exprError || cond.setError) {
+        host.innerHTML = '';
+        if (caption) caption.textContent = '条件还写不完整，暂时无法预览。';
+        return;
+      }
       let offsets = [];
       try {
         offsets = C.allowedOffsets({
-          width: p.width, height: p.height, wrap: wrapDraft, condition: normalized
+          width: p.width, height: p.height, wrap: wrapDraft, condition: cond
         });
       } catch (_) { offsets = []; }
       const set = new Set(offsets.map(o => o.dx + ',' + o.dy));
@@ -1778,78 +1734,75 @@
           }
         }
       }
-      const host = bodyEl.querySelector('#offsetPreview');
       host.style.setProperty('--n', n);
       host.innerHTML = html;
-      bodyEl.querySelector('#offsetCaption').innerHTML =
-        '横轴为 dx、纵轴为 dy（单位：格），绿色表示允许。当前共 <strong>' + offsets.length + '</strong> 种不同位移' +
-        (r > 4 ? '；预览只显示 ±' + r + ' 格，超出的位移仍然有效。' : '。');
+      if (caption) {
+        caption.innerHTML =
+          '横轴为 dx、纵轴为 dy（单位：格），绿色表示允许。当前共 <strong>' + offsets.length + '</strong> 种不同位移' +
+          (r > 4 ? '；预览只显示 ±' + r + ' 格，超出的位移仍然有效。' : '。');
+      }
     }
 
-    function bindConditionEvents(bodyEl) {
-      bodyEl.addEventListener('click', async event => {
-        const basisBtn = event.target.closest('[data-basis]');
-        if (basisBtn) {
-          readDraft(bodyEl);
-          draft.basis = basisBtn.dataset.basis === 'n2' ? 'n2' : 'n';
-          renderIntervalList(bodyEl);
-          refreshSummary(bodyEl);
+    function bindEvents(bodyEl) {
+      bodyEl.addEventListener('input', event => {
+        if (event.target.id === 'wrapToggle') {
+          wrapDraft = event.target.checked;
+          refresh(bodyEl);
           return;
         }
-        const iop = event.target.closest('[data-iop]');
-        if (iop) { draft.intervalOp = iop.dataset.iop === 'or' ? 'or' : 'and'; refreshSummary(bodyEl); return; }
-        const eop = event.target.closest('[data-eop]');
-        if (eop) { draft.extraOp = eop.dataset.eop === 'or' ? 'or' : 'and'; refreshSummary(bodyEl); return; }
-        const comb = event.target.closest('[data-combine]');
-        if (comb) { draft.combine = comb.dataset.combine === 'or' ? 'or' : 'and'; refreshSummary(bodyEl); return; }
-        const template = event.target.closest('[data-template]');
-        if (template) {
-          if (template.dataset.template === 'n1') { draft.basis = 'n'; draft.intervals = [{ kind: 'interval', a: 1, b: 1, openA: false, openB: false }]; }
-          if (template.dataset.template === 'n2_5') { draft.basis = 'n2'; draft.intervals = [{ kind: 'interval', a: 5, b: 5, openA: false, openB: false }]; }
-          if (template.dataset.template === 'range') { draft.basis = 'n'; draft.intervals = [{ kind: 'interval', a: 2, b: 3, openA: false, openB: false }]; }
-          if (template.dataset.template === 'any') { draft.intervals = []; draft.extras = []; }
-          renderIntervalList(bodyEl);
-          renderExtraList(bodyEl);
-          refreshSummary(bodyEl);
+        if (event.target.id === 'condExpr' || event.target.id === 'condSet') {
+          readInputs(bodyEl);
+          refresh(bodyEl);
+          return;
+        }
+        if (event.target.id === 'checkExpr' || event.target.id === 'checkSet') {
+          readInputs(bodyEl);
+        }
+      });
+      bodyEl.addEventListener('change', event => {
+        if (event.target.id === 'wrapToggle') {
+          wrapDraft = event.target.checked;
+          refresh(bodyEl);
+        }
+      });
+      bodyEl.addEventListener('click', event => {
+        const tplExpr = event.target.closest('[data-tpl-expr]');
+        if (tplExpr) {
+          readInputs(bodyEl);
+          draft.expr = tplExpr.getAttribute('data-tpl-expr');
+          const el = bodyEl.querySelector('#condExpr');
+          if (el) el.value = draft.expr;
+          refresh(bodyEl);
+          return;
+        }
+        const tplSet = event.target.closest('[data-tpl-set]');
+        if (tplSet) {
+          readInputs(bodyEl);
+          draft.set = tplSet.getAttribute('data-tpl-set');
+          const el = bodyEl.querySelector('#condSet');
+          if (el) el.value = draft.set;
+          refresh(bodyEl);
           return;
         }
         const cact = event.target.closest('[data-cact]');
         if (!cact) return;
-        const act = cact.dataset.cact;
-        if (act === 'add-interval') {
-          readDraft(bodyEl);
-          draft.intervals.push({ kind: 'interval', a: 1, b: 2, openA: false, openB: false });
-          renderIntervalList(bodyEl);
-          refreshSummary(bodyEl);
-        } else if (act === 'add-integer') {
-          readDraft(bodyEl);
-          draft.intervals.push({ kind: 'integer' });
-          renderIntervalList(bodyEl);
-          refreshSummary(bodyEl);
-        } else if (act === 'remove-interval') {
-          readDraft(bodyEl);
-          draft.intervals.splice(Number(cact.dataset.index), 1);
-          renderIntervalList(bodyEl);
-          refreshSummary(bodyEl);
-        } else if (act === 'add-extra') {
-          readDraft(bodyEl);
-          draft.extras.push('');
-          renderExtraList(bodyEl);
-          refreshSummary(bodyEl);
-          const inputs = bodyEl.querySelectorAll('[data-extra-input]');
-          if (inputs.length) inputs[inputs.length - 1].focus();
-        } else if (act === 'remove-extra') {
-          readDraft(bodyEl);
-          draft.extras.splice(Number(cact.dataset.index), 1);
-          renderExtraList(bodyEl);
-          refreshSummary(bodyEl);
-        } else if (act === 'check-equiv') {
-          readCheckExpr();
-          const result = C.checkEquivalence({
-            width: p.width, height: p.height, wrap: wrapDraft,
-            condition: C.normalizeCondition(draft)
-          }, checkExpr, C.normalizeCondition(draft));
+        if (cact.dataset.cact === 'check-equiv') {
+          readInputs(bodyEl);
           const host = bodyEl.querySelector('#equivResult');
+          if (!host) return;
+          if (!draft.checkExpr.trim() && !draft.checkSet.trim()) {
+            host.innerHTML = '<div class="check-result bad">还没有填写等价条件。</div>';
+            return;
+          }
+          if (!draft.checkExpr.trim() || !draft.checkSet.trim()) {
+            host.innerHTML = '<div class="check-result bad">等价条件要同时写表达式和集合。</div>';
+            return;
+          }
+          const result = C.checkEquivalence(
+            { width: p.width, height: p.height, wrap: wrapDraft },
+            { expr: draft.checkExpr.trim(), set: draft.checkSet.trim() },
+            currentCondition()
+          );
           if (result.ok) {
             host.innerHTML = '<div class="check-result ok">' + UI.escapeHtml(result.message) + '</div>';
           } else if (result.error) {
@@ -1857,88 +1810,80 @@
           } else {
             host.innerHTML = '<div class="check-result bad">' + UI.escapeHtml(result.message) +
               '<ul>' + result.mismatches.slice(0, 6).map(m =>
-                '<li class="mono">dx=' + m.dx + ', dy=' + m.dy + ' → 条件 ' + (m.condition ? '通过' : '拒绝') + '，公式 ' + (m.check ? '通过' : '拒绝') + '</li>'
+                '<li class="mono">dx=' + m.dx + ', dy=' + m.dy + ' → 条件 ' + (m.condition ? '通过' : '拒绝') + '，等价条件 ' + (m.check ? '通过' : '拒绝') + '</li>'
               ).join('') + '</ul></div>';
           }
         }
       });
-      bodyEl.addEventListener('input', event => {
-        if (event.target.id === 'wrapToggle') { wrapDraft = event.target.checked; refreshSummary(bodyEl); return; }
-        if (event.target.id === 'checkExpr') { checkExpr = event.target.value; return; }
-        if (event.target.closest('#intervalList') || event.target.closest('#extraList')) {
-          readDraft(bodyEl);
-          refreshSummary(bodyEl);
-        }
-      });
-      bodyEl.addEventListener('change', event => {
-        if (event.target.id === 'wrapToggle') { wrapDraft = event.target.checked; refreshSummary(bodyEl); return; }
-        if (event.target.closest('#intervalList')) { readDraft(bodyEl); refreshSummary(bodyEl); }
-      });
-    }
-
-    function readCheckExpr() {
-      const input = document.body.querySelector('#checkExpr');
-      if (input) checkExpr = input.value;
     }
 
     function applyCondition() {
       const bodyEl = document.querySelector('dialog[open] .modal-body');
       if (!bodyEl) return false;
-      readDraft(bodyEl);
-      readCheckExpr();
-      const normalized = C.normalizeCondition({
-        basis: draft.basis,
-        intervals: draft.intervals,
-        intervalOp: draft.intervalOp,
-        extras: draft.extras.filter(Boolean),
-        extraOp: draft.extraOp,
-        combine: draft.combine
-      });
-      for (const iv of normalized.intervals) {
-        if (iv.kind === 'interval' && iv.a === null && iv.b === null) {
-          UI.toast('距离区间至少需要填写一个边界。', 'error');
+      readInputs(bodyEl);
+      const cond = currentCondition();
+      if (cond.exprError) {
+        UI.toast(cond.exprError, 'error', 4400);
+        return false;
+      }
+      if (cond.setError) {
+        UI.toast(cond.setError, 'error', 4400);
+        return false;
+      }
+      if (C.setIsEmpty(cond.set)) {
+        UI.toast('这个集合没有任何取值，请换一个范围。', 'error', 4200);
+        return false;
+      }
+      const sample = {
+        dx: 1, dy: 0, adx: 1, ady: 0, n: 1, n2: 1,
+        x1: 0, y1: 0, x2: 1, y2: 0, W: p.width, H: p.height
+      };
+      let sampleValue;
+      try {
+        sampleValue = C.evaluateExpression(draft.expr, sample);
+      } catch (err) {
+        UI.toast(err.message, 'error', 4400);
+        return false;
+      }
+      if (typeof sampleValue !== 'number') {
+        UI.toast('取值表达式要算出一个数值，不能是比较或逻辑式。', 'error', 4600);
+        return false;
+      }
+      const wantCheck = !!(draft.checkExpr.trim() || draft.checkSet.trim());
+      let checkSpec = null;
+      if (wantCheck) {
+        if (!draft.checkExpr.trim() || !draft.checkSet.trim()) {
+          UI.toast('等价条件要同时填写表达式和集合，或者全部留空。', 'error', 4400);
           return false;
         }
-      }
-      for (const src of normalized.extras) {
-        const res = C.validateExpression(src);
-        if (!res.ok) {
-          UI.toast('附加公式「' + src + '」不可用：' + res.error.replace(/^公式有误：/, ''), 'error', 4800);
+        const parsed = C.normalizeCheck({ expr: draft.checkExpr, set: draft.checkSet });
+        if (parsed.error) {
+          UI.toast(parsed.error, 'error', 4400);
           return false;
         }
-        if (!C.expressionIsBoolean(src)) {
-          UI.toast('附加公式「' + src + '」不是比较式，无法用于判定。', 'error', 4400);
-          return false;
-        }
+        checkSpec = { expr: parsed.expr, set: parsed.setText };
       }
-      const conditionChanged = state.puzzle.wrap !== wrapDraft ||
-        JSON.stringify(originalCondition) !== JSON.stringify(normalized) ||
-        C.answerCheck(state.answer, word.id) !== checkExpr.trim();
-      if (conditionChanged) {
-        pushUndo('修改「' + word.text + '」的条件');
-        word.condition = normalized;
-        state.puzzle.wrap = wrapDraft;
-        if (!state.answer.checks) state.answer.checks = {};
-        if (checkExpr.trim()) state.answer.checks[word.id] = checkExpr.trim();
-        else delete state.answer.checks[word.id];
-        state.mode = 'letter';
-        state.linePath = [];
-        state.lineWordId = null;
-        state.smart = { wordId: null, cells: [], busy: false };
-        invalidateAdjacency();
-        renderAll();
-        scheduleSave();
-        const invalid = countInvalidSolutions();
-        requestAnimationFrame(fitBoard);
-        UI.toast(invalid
-          ? '「' + word.text + '」的条件已更新；有 ' + invalid + ' 条旧标答不再符合条件，已保留待处理。'
-          : '「' + word.text + '」的判定条件已更新。', invalid ? 'warn' : 'success', 4200);
-      }
+      const changed = JSON.stringify(draft) !== original || wrapDraft !== p.wrap;
+      if (!changed) return true;
+      pushUndo('修改「' + word.text + '」的条件');
+      word.condition = { expr: cond.expr, set: C.formatSet(cond.set) };
+      state.puzzle.wrap = wrapDraft;
+      if (!state.answer.checks) state.answer.checks = {};
+      if (checkSpec) state.answer.checks[word.id] = checkSpec;
+      else delete state.answer.checks[word.id];
+      state.mode = 'letter';
+      state.linePath = [];
+      state.lineWordId = null;
+      state.smart = { wordId: null, cells: [], busy: false };
+      invalidateAdjacency();
+      renderAll();
+      scheduleSave();
+      const invalid = countInvalidSolutions();
+      requestAnimationFrame(fitBoard);
+      UI.toast(invalid
+        ? '「' + word.text + '」的条件已更新；有 ' + invalid + ' 条旧标答不再符合条件，已保留待处理。'
+        : '「' + word.text + '」的判定条件已更新。', invalid ? 'warn' : 'success', 4200);
       return true;
-    }
-
-    function countInvalid() {
-      return invalidatedCounts().invalid;
     }
   }
 
@@ -1950,16 +1895,17 @@
     const p = state.puzzle;
     let solveData = null;
     const checkRows = p.words.map(w => {
-      const expr = C.answerCheck(state.answer, w.id);
+      const spec = C.answerCheck(state.answer, w.id);
+      const label = C.checkText(spec);
       return '<div class="equiv-word">' +
         '<div class="equiv-word-head">' +
           '<span class="mono" style="color:var(--ink);font-weight:700">' + UI.escapeHtml(w.text) + '</span>' +
           '<span class="chip ghost">' + UI.escapeHtml(C.describeCondition(C.wordCondition(p, w))) + '</span>' +
-          '<button class="btn btn-ghost btn-sm" type="button" data-equiv-word="' + UI.escapeHtml(w.id) + '"' + (expr ? '' : ' disabled') + '>' +
+          '<button class="btn btn-ghost btn-sm" type="button" data-equiv-word="' + UI.escapeHtml(w.id) + '"' + (label ? '' : ' disabled') + '>' +
             UI.icon('target', 14) + '校验' +
           '</button>' +
         '</div>' +
-        '<div class="muted tiny mono" style="margin:3px 0 0">' + (expr ? UI.escapeHtml(expr) : '未填写校验公式') + '</div>' +
+        '<div class="muted tiny mono" style="margin:3px 0 0">' + (label ? UI.escapeHtml(label) : '未填写等价条件') + '</div>' +
         '<div data-equiv-out="' + UI.escapeHtml(w.id) + '"></div>' +
       '</div>';
     }).join('') || '<div class="muted small">还没有单词。</div>';
@@ -1981,7 +1927,7 @@
       '<div id="solutionCheck"></div>' +
       '<hr class="divider">' +
       '<h3 style="font-size:14px;margin-bottom:4px">内部等价校验</h3>' +
-      '<div class="muted small" style="margin-bottom:8px">每个单词可以有一条独立的校验公式，只保存在答案文件中。' +
+      '<div class="muted small" style="margin-bottom:8px">每个单词可以有一条独立的等价条件（同样是「表达式 ∈ 集合」），只保存在答案文件中。' +
         (state.answer.check ? ' 旧版通用公式：<span class="mono">' + UI.escapeHtml(state.answer.check) + '</span>' : '') +
       '</div>' +
       '<div class="equiv-list">' + checkRows + '</div>';
@@ -2070,7 +2016,7 @@
             } else {
               host.innerHTML = '<div class="check-result bad">' + UI.escapeHtml(result.message) +
                 '<ul>' + result.mismatches.slice(0, 8).map(m =>
-                  '<li class="mono">dx=' + m.dx + ', dy=' + m.dy + ' → 条件 ' + (m.condition ? '通过' : '拒绝') + '，公式 ' + (m.check ? '通过' : '拒绝') + '</li>'
+                  '<li class="mono">dx=' + m.dx + ', dy=' + m.dy + ' → 条件 ' + (m.condition ? '通过' : '拒绝') + '，等价条件 ' + (m.check ? '通过' : '拒绝') + '</li>'
                 ).join('') + '</ul></div>';
             }
           }

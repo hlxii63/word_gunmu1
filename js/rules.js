@@ -31,7 +31,7 @@
     ['eraser', '橡皮', '擦掉格子字母；经过该格的标答连线会一并删除。'],
     ['sparkles', '随机填字', '按等概率或自定义权重填充空格。'],
     ['grid', '棋盘尺寸', '设置列数与行数；缩小棋盘可能清除越界内容。'],
-    ['target', '判定条件', '为当前选中的单词设置距离区间、并集/交集与算术公式；每个单词的条件可以不同。'],
+    ['target', '判定条件', '为当前选中的单词设置「表达式 ∈ 集合」的取值条件；每个单词的条件可以不同。'],
     ['edit', '连线标答', '选中单词后依次点击格子，手动录入一条答案。'],
     ['sparkles', '智能填词', '选中单词后点击前两个格子，自动寻找并填入一条合法连线。'],
     ['flag', '求解 / 校验', '检查是否存在解、查看其他连法、校验标答与等价公式。'],
@@ -66,15 +66,16 @@
       '</section>' +
       '<section class="rules-section">' +
         '<h3><span>02</span> 距离条件与穿越边界</h3>' +
-        '<p>每一步都会按公式算出 n，只有符合<strong>当前单词</strong>的条件才有效。一条单词的所有步还必须共线同向——线上的格子可以疏密不同，但不能折弯。每个单词的条件独立，可能写成区间、并集/交集，或附加算术公式，例如：</p>' +
+        '<p>每一步都会算出取值，只有符合<strong>当前单词</strong>的条件才有效。条件写成「表达式 ∈ 集合」：表达式可以是 n（距离）、n²、dx、dy 或它们的组合，集合可以是区间、整数集 ℤ、离散点，并可用 ∪ / ∩ 任意组合，例如：</p>' +
         '<div class="mini-examples">' +
           '<span class="mono">n = 2</span>' +
           '<span class="mono">n ∈ [1, 2]</span>' +
           '<span class="mono">n² = 5</span>' +
-          '<span class="mono">dx² + dy² = 5</span>' +
+          '<span class="mono">2n ∈ {2, 4, 6}</span>' +
+          '<span class="mono">([1, 2] ∪ [5, 6]) ∩ ℤ</span>' +
         '</div>' +
         '<p>如果关卡标题旁有 <span class="wrap-star">*</span> 或「可穿越边界」徽标，线可以从棋盘一边穿出、从对边进入。穿越时取<strong>绝对值最小</strong>的等价位移，例如宽 8 的棋盘上横向从第 8 列到第 2 列，Δx = 2。</p>' +
-        '<p class="small muted">公式里的变量：<span class="mono">dx / dy</span> 是横纵坐标差，<span class="mono">adx / ady</span> 是它们的绝对值，<span class="mono">n</span> 是距离，<span class="mono">n²</span> 是距离平方。可用运算符 <span class="mono">+ - * / % ^</span>、比较与逻辑运算；<span class="mono">n ∈ ℤ</span> 表示 n 必须是整数。</p>' +
+        '<p class="small muted">表达式里可用 <span class="mono">dx / dy</span>（横纵坐标差）、<span class="mono">adx / ady</span>（绝对值）、<span class="mono">n / n2</span>（距离 / 距离平方），运算符 <span class="mono">+ - * / % ^</span> 与函数 <span class="mono">abs / sqrt / floor / ceil / min / max</span>。集合里 <span class="mono">[a, b)</span> 是区间，<span class="mono">ℤ</span> 是整数集，<span class="mono">{1, 3, 5}</span> 或 <span class="mono">{1..9}</span> 是离散取值，单边区间写成 <span class="mono">[2, )</span>。</p>' +
         '<p>画完后点 <strong>验证</strong>。成功会留下绿色细线，相关格子边框变绿，题目文本按进度变绿；失败会指出第一步不符合条件并显示距离。</p>' +
       '</section>' +
       '<section class="rules-section">' +
@@ -95,6 +96,9 @@
           '<div><span class="mono">n ∈ [2, 3]</span><span>每步距离在 2 到 3 之间（含端点）</span></div>' +
           '<div><span class="mono">dx = 0</span><span>只能纵向直线移动</span></div>' +
           '<div><span class="mono">n ∈ ℤ</span><span>每步距离必须是整数（1、2、3…）</span></div>' +
+          '<div><span class="mono">2n ∈ {2, 4, 6}</span><span>距离只能是 1、2、3</span></div>' +
+          '<div><span class="mono">n ∈ [1, 2] ∪ [4, 5]</span><span>两段距离，并集写法</span></div>' +
+          '<div><span class="mono">([1, 2] ∪ [5, 6]) ∩ ℤ</span><span>先并再交，只取整数</span></div>' +
         '</div>' +
       '</section>' +
       (opts.mode === 'editor'
