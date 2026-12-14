@@ -264,7 +264,7 @@
         title: '关卡已发布',
         eyebrow: 'Published',
         body: '<p class="muted" style="margin-bottom:14px">「' + UI.escapeHtml(els.title.value.trim()) + '」已经进入社区题库。' +
-          (API.backend === 'gitee' ? '标答跟着题库一起存在仓库里，访客在「标答对照」里能看到。' : '标答只有你自己能查看。') + '</p>' +
+          (API.backend === 'gitee' ? '标答随题库存入仓库，网页仅向当前浏览器的作者身份展示。' : '标答只有你自己能查看。') + '</p>' +
           '<div class="callout callout-info">' + UI.icon('info', 17) + '<span>在社区或试玩页点击「标答对照」，可以把标答和当前进度画在棋盘上；点击小题查看对应的答案线。</span></div>',
         actions: [
           { label: '留在本页' },

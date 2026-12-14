@@ -10,7 +10,7 @@
   'use strict';
 
   const VERSION = 1;
-  const MAX_BOARD = 24;
+  const MAX_BOARD = 99;
   const EPS = 1e-9;
   const NORM = Symbol('conditionNormalized');
 
@@ -1075,13 +1075,53 @@
     return '（' + e + '）';
   }
 
-  function conditionValue(cond, vars) {
-    try {
-      const v = evaluateExpression(cond.expr, vars);
-      return typeof v === 'number' ? v : NaN;
-    } catch (_) {
-      return NaN;
+  // 对整数多项式直接计算余数。n 的偶次幂从精确的距离平方开始，避免先开方再乘方。
+  // 限制中间值和指数大小，其他表达式仍由通用求值器处理。
+  function exactInteger(node, vars) {
+    if (node.type === 'num' || node.type === 'var') {
+      const v = node.type === 'num' ? node.value : vars[node.name];
+      return Number.isSafeInteger(v) ? BigInt(v) : null;
     }
+    if (node.type === 'unary' && node.op !== '!') {
+      const v = exactInteger(node.arg, vars);
+      return v !== null && node.op === '-' ? -v : v;
+    }
+    if (node.type !== 'binary') return null;
+    let b = exactInteger(node.right, vars);
+    if (b === null) return null;
+    let a;
+    if (node.op === '^' && node.left.type === 'var' && node.left.name === 'n' &&
+        b % 2n === 0n && Number.isSafeInteger(vars.n2)) {
+      a = BigInt(vars.n2);
+      b /= 2n;
+    } else a = exactInteger(node.left, vars);
+    if (a === null) return null;
+    switch (node.op) {
+      case '+': return a + b;
+      case '-': return a - b;
+      case '*': return a.toString(2).length + b.toString(2).length <= 4096 ? a * b : null;
+      case '/': return b && a % b === 0n ? a / b : null;
+      case '%': return b ? a % b : null;
+      case '^': return b >= 0n && b <= 4096n && a.toString(2).length * Number(b) <= 4096 ? a ** b : null;
+      default: return null;
+    }
+  }
+
+  function expressionInSet(expr, set, vars) {
+    const ast = compileExpr(expr);
+    if (set.comps.some(c => c.t === 'z') && ast.type === 'binary') {
+      const quotient = ast.op === '/';
+      const a = exactInteger(quotient ? ast.left : ast, vars);
+      const b = quotient ? exactInteger(ast.right, vars) : 1n;
+      if (a !== null && b !== null) {
+        if (!b) return false;
+        return set.comps.some(c => c.t === 'z'
+          ? a % b === 0n && a / b >= c.lo && a / b <= c.hi
+          : compContains(c, Number(a) / Number(b)));
+      }
+    }
+    const value = evalAst(ast, vars);
+    return typeof value === 'number' && setContains(set, value);
   }
 
   function evalCondition(input, metrics) {
@@ -1090,7 +1130,7 @@
     let base = null;
     if (cond.hasBase) {
       if (cond.exprError || cond.setError) base = false;
-      else base = setContains(cond.set, conditionValue(cond, vars));
+      else base = expressionInSet(cond.expr, cond.set, vars);
     }
     let extraResult = null;
     if (cond.extras.length) {
@@ -1296,6 +1336,51 @@
     return out;
   }
 
+  // 社区按单词去重。个人仍可继续寻找 repeat 要求的其他路径。
+  function recordFirstSolve(level, stats, wordId, player) {
+    if (player.id === level.authorId) return;
+    const solves = stats.firstSolves || (stats.firstSolves = {});
+    if (Object.hasOwn(solves, wordId) || Number(stats.wordFound?.[wordId]) > 0) return;
+    Object.defineProperty(solves, wordId, {enumerable: true, value: {
+      id: player.id, displayName: player.displayName || player.username, at: nowIso()
+    }});
+  }
+
+  function communityStats(level, stats = {}) {
+    const players = Math.max(0, Number(stats.players) || 0);
+    const completed = Math.min(players, Math.max(0, Number(stats.completed) || 0));
+    const counts = new Map();
+    const words = level.puzzle.words.map(word => {
+      const entry = stats.firstSolves?.[word.id];
+      const solver = entry?.id ? (entry.id === level.authorId ? null : entry)
+        : Number(stats.wordFound?.[word.id]) > 0 ? {id: 'legacy', displayName: '历史匿名'} : null;
+      if (solver) {
+        if (!counts.has(solver.id)) counts.set(solver.id, {id: solver.id, displayName: solver.displayName, count: 0});
+        counts.get(solver.id).count++;
+      }
+      return {id: word.id, text: word.text, repeat: word.repeat || 1, category: categoryName(word),
+        solver, found: solver ? 1 : 0, rate: solver ? 100 : 0};
+    });
+    const categories = categoriesInOrder(level.puzzle).map(name => {
+      const list = words.filter(w => w.category === name);
+      const found = list.filter(w => w.solver).length;
+      return {name, words: list.length, slots: list.length, found, rate: list.length ? Math.round(found * 100 / list.length) : 0};
+    });
+    const required = words.length;
+    const totalFound = words.filter(w => w.solver).length;
+    const first = required && totalFound === required
+      ? words.map(w => w.solver.at || stats.firstCompletedAt || stats.updatedAt).filter(Boolean).sort().pop() || null : null;
+    return {
+      players, completed, required, totalFound, words, categories,
+      contributors: [...counts.values()].sort((a,b) => b.count - a.count),
+      completionRate: players ? Math.round(completed * 100 / players) : 0,
+      progressRate: required ? Math.round(totalFound * 100 / required) : 0,
+      avgSeconds: completed ? Math.round((Number(stats.totalElapsedMs) || 0) / completed / 1000) : 0,
+      firstCompletedAt: first, lastCompletedAt: stats.lastCompletedAt || null,
+      survivalSeconds: Math.max(0, Math.round(((Date.parse(first) || Date.now()) - (Date.parse(level.publishedAt) || Date.now())) / 1000))
+    };
+  }
+
   function newPuzzle(overrides) {
     const W = clamp(parseInt((overrides && overrides.width) || 6, 10) || 6, 2, MAX_BOARD);
     const H = clamp(parseInt((overrides && overrides.height) || 6, 10) || 6, 2, MAX_BOARD);
@@ -1474,21 +1559,36 @@
   function buildAdjacency(letters, W, H, condition, wrap) {
     const cond = normalizeCondition(condition);
     const N = W * H;
-    const empty = !letters || letters.length === 0;
-    const adjacency = Array.from({ length: N }, () => []);
-    if (empty) letters = new Array(N).fill('');
-    for (let y1 = 0; y1 < H; y1++) {
-      for (let x1 = 0; x1 < W; x1++) {
-        const from = y1 * W + x1;
-        for (let y2 = 0; y2 < H; y2++) {
-          for (let x2 = 0; x2 < W; x2++) {
-            if (x1 === x2 && y1 === y2) continue;
-            const to = y2 * W + x2;
-            const m = stepMetrics({ x: x1, y: y1 }, { x: x2, y: y2 }, W, H, wrap);
-            if (evalCondition(cond, m)) adjacency[from].push({ to, m });
-          }
+    // 99×99 下全连接有近一亿条边。仅计算实际访问的起点，限制缓存的边数。
+    const adjacency = new Array(N);
+    const positional = /\b[xy][12]\b/i.test([cond.expr, ...cond.extras].join(' '));
+    const offsets = !positional && N > 576 ? allowedOffsets({width: W, height: H, wrap}, cond) : null;
+    let budget = 30000;
+    function row(from) {
+      const src = { x: from % W, y: Math.floor(from / W) };
+      const edges = [];
+      if (offsets) {
+        for (const {dx, dy} of offsets) {
+          let x = src.x + dx, y = src.y + dy;
+          if (wrap) { x = (x + W) % W; y = (y + H) % H; }
+          if (x < 0 || x >= W || y < 0 || y >= H) continue;
+          edges.push({to: y * W + x, m: stepMetrics(src, {x, y}, W, H, wrap)});
+        }
+      } else {
+        for (let to = 0; to < N; to++) {
+          if (to === from) continue;
+          const m = stepMetrics(src, {x: to % W, y: Math.floor(to / W)}, W, H, wrap);
+          if (evalCondition(cond, m)) edges.push({to, m});
         }
       }
+      if (edges.length <= budget) {
+        budget -= edges.length;
+        Object.defineProperty(adjacency, from, {value: edges});
+      }
+      return edges;
+    }
+    for (let i = 0; i < N; i++) {
+      Object.defineProperty(adjacency, i, {configurable: true, enumerable: true, get: () => row(i)});
     }
     return adjacency;
   }
@@ -1575,6 +1675,8 @@
         const edge = edges[e];
         const idx = edge.to;
         nodes++;
+        timeUp();
+        if (stop) break;
         if (visited[idx]) continue;
         if (!matchesLetter(idx, nextChar)) continue;
         if (depth >= 2 && firstStep) {
@@ -1753,6 +1855,20 @@
   /**
    * 开发端“等价关系”校验：把作者写的等价条件与判定条件在所有可达位移上逐一比较。
    */
+  // 每个位移只访问一次。环面偶数边长的半程取正方向。
+  function* boardOffsets({ width: W, height: H, wrap }) {
+    const xMax = wrap ? Math.floor(W / 2) : W - 1;
+    const yMax = wrap ? Math.floor(H / 2) : H - 1;
+    for (let dy = wrap ? yMax - H + 1 : -yMax; dy <= yMax; dy++) {
+      for (let dx = wrap ? xMax - W + 1 : -xMax; dx <= xMax; dx++) {
+        if (!dx && !dy) continue;
+        const x = wrap ? 0 : Math.max(0, -dx);
+        const y = wrap ? 0 : Math.max(0, -dy);
+        yield stepMetrics({x, y}, {x: (x + dx + W) % W, y: (y + dy + H) % H}, W, H, wrap);
+      }
+    }
+  }
+
   function checkEquivalence(puzzle, checkValue, condition) {
     const spec = normalizeCheck(checkValue);
     if (!spec) return { ok: false, error: '未填写等价条件。' };
@@ -1770,48 +1886,23 @@
         return { ok: false, error: err.message };
       }
     }
-    const W = puzzle.width;
-    const H = puzzle.height;
     const cond = normalizeCondition(condition || puzzle.condition);
-    const seen = new Set();
     const mismatches = [];
     let total = 0;
-    for (let y1 = 0; y1 < H; y1++) {
-      for (let x1 = 0; x1 < W; x1++) {
-        for (let y2 = 0; y2 < H; y2++) {
-          for (let x2 = 0; x2 < W; x2++) {
-            if (x1 === x2 && y1 === y2) continue;
-            const m = stepMetrics({ x: x1, y: y1 }, { x: x2, y: y2 }, W, H, puzzle.wrap);
-            const key = m.dx + ',' + m.dy;
-            if (seen.has(key)) continue;
-            seen.add(key);
-            total++;
-            const actual = !!evalCondition(cond, m);
-            let expected = false;
-            let error = null;
-            try {
-              if (spec.kind === 'set') {
-                const value = evaluateExpression(spec.expr, exprVarsFromMetrics(m));
-                expected = typeof value === 'number' && setContains(spec.set, value);
-              } else {
-                expected = truthy(evaluateExpression(spec.text, exprVarsFromMetrics(m)));
-              }
-            } catch (err) {
-              error = err.message;
-            }
-            if (error || actual !== expected) {
-              mismatches.push({
-                dx: m.dx, dy: m.dy, n: m.n, n2: m.n2,
-                condition: actual, check: expected, error
-              });
-              if (mismatches.length >= 200) break;
-            }
-          }
-          if (mismatches.length >= 200) break;
-        }
+    for (const m of boardOffsets(puzzle)) {
+      total++;
+      const actual = !!evalCondition(cond, m);
+      let expected = false;
+      let error = null;
+      try {
+        const vars = exprVarsFromMetrics(m);
+        expected = spec.kind === 'set' ? expressionInSet(spec.expr, spec.set, vars)
+          : truthy(evaluateExpression(spec.text, vars));
+      } catch (err) { error = err.message; }
+      if (error || actual !== expected) {
+        mismatches.push({ dx: m.dx, dy: m.dy, n: m.n, n2: m.n2, condition: actual, check: expected, error });
         if (mismatches.length >= 200) break;
       }
-      if (mismatches.length >= 200) break;
     }
     return {
       ok: mismatches.length === 0,
@@ -1827,26 +1918,12 @@
    * 列出当前棋盘上所有可能的不同位移（含穿越后的等价位移）。
    */
   function allowedOffsets(puzzle, condition) {
-    const W = puzzle.width;
-    const H = puzzle.height;
     const cond = normalizeCondition(condition || puzzle.condition);
-    const map = new Map();
-    for (let y1 = 0; y1 < H; y1++) {
-      for (let x1 = 0; x1 < W; x1++) {
-        for (let y2 = 0; y2 < H; y2++) {
-          for (let x2 = 0; x2 < W; x2++) {
-            if (x1 === x2 && y1 === y2) continue;
-            const m = stepMetrics({ x: x1, y: y1 }, { x: x2, y: y2 }, W, H, puzzle.wrap);
-            if (!evalCondition(cond, m)) continue;
-            const key = m.dx + ',' + m.dy;
-            if (!map.has(key)) {
-              map.set(key, { dx: m.dx, dy: m.dy, n: m.n, n2: m.n2 });
-            }
-          }
-        }
-      }
+    const offsets = [];
+    for (const m of boardOffsets(puzzle)) {
+      if (evalCondition(cond, m)) offsets.push({ dx: m.dx, dy: m.dy, n: m.n, n2: m.n2 });
     }
-    return Array.from(map.values()).sort((a, b) => {
+    return offsets.sort((a, b) => {
       if (a.n2 !== b.n2) return a.n2 - b.n2;
       if (a.dx !== b.dx) return a.dx - b.dx;
       return a.dy - b.dy;
@@ -1960,7 +2037,7 @@
    * ------------------------------------------------------------------ */
 
   const api = {
-    VERSION, MAX_BOARD, EPS,
+    VERSION, MAX_BOARD, EPS, communityStats, recordFirstSolve,
     deepClone, nowIso, newId, clamp, fmtNum, formatDistance, formatDuration,
     safeFileName, normalizeWordText, isValidWordText, safeId,
     wrapDelta, stepMetrics, lineSegments, pathKey, pointKey, pathsEqual, coords,

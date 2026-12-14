@@ -522,7 +522,7 @@
     const wrapCount = p.words.filter(w => C.wordWrap(p, w)).length;
     const anyWrap = wrapCount > 0;
     const wrapChip = wrapCount === p.words.length ? '可穿越边界' : '部分单词可穿越';
-    els.title.innerHTML = UI.escapeHtml(p.name) + (anyWrap ? '<span class="wrap-star" title="有单词可以穿越边界">*</span>' : '');
+    els.title.innerHTML = UI.escapeHtml(p.name);
     const categories = C.categoriesInOrder(p);
     els.meta.innerHTML =
       '<span class="chip accent">难度 ' + (Number.isInteger(p.difficulty) ? p.difficulty : Number(p.difficulty).toFixed(1)) + '</span>' +
@@ -535,7 +535,7 @@
     els.condText.innerHTML = '每个单词有<strong>各自的距离条件</strong>，选中单词后会显示在这里。';
     els.condExtra.innerHTML =
       '<span class="chip accent">必须连成直线</span>' +
-      (anyWrap ? '<span class="chip gold">' + (wrapCount === p.words.length ? '边界可穿越 *' : '部分单词可穿越 *') + '</span>' : '') +
+      (anyWrap ? '<span class="chip gold">' + (wrapCount === p.words.length ? '边界可穿越' : '部分单词可穿越') + '</span>' : '') +
       '<span class="chip ghost">n = √(Δx² + Δy²)</span>';
     els.boardSizeChip.textContent = p.width + ' × ' + p.height;
     updateProgressChips();
@@ -714,8 +714,8 @@
           ? '<span class="progress-dots">' + Array.from({ length: word.repeat }, (_, i) => '<i class="' + (i < paths.length ? 'on' : '') + '"></i>').join('') + '</span>'
           : '';
         const globalWord = communityWordStat(word.id);
-        const globalChip = globalWord && state.stats && state.stats.players
-          ? '<span class="chip ghost" title="全站完成率">全站 ' + globalWord.rate + '%</span>'
+        const globalChip = globalWord
+          ? '<span class="chip ghost">' + (globalWord.solver ? '首解 · ' + UI.escapeHtml(globalWord.solver.displayName) : '暂无首解') + '</span>'
           : '';
         const answerCount = state.answerVisible && state.answers && state.answers.solutions &&
           Array.isArray(state.answers.solutions[word.id])
@@ -1185,7 +1185,7 @@
     els.communityPanel.innerHTML =
       '<div class="community-play-head">' +
         '<div>' +
-          '<div class="eyebrow">全站共享进度</div>' +
+          '<div class="eyebrow">社区已解 ' + s.totalFound + '/' + s.required + ' 题</div>' +
           '<div class="community-play-rate"><strong>' + (s.progressRate || 0) + '%</strong>' +
             '<span>' + (s.players || 0) + ' 人挑战 · ' + (s.completed || 0) + ' 人通关' +
             (s.avgSeconds ? ' · 平均 ' + C.formatDuration(s.avgSeconds * 1000) : '') + '</span>' +
@@ -1193,12 +1193,14 @@
         '</div>' +
         '<div class="community-play-times">' +
           '<span>创建 ' + UI.formatDate(state.community.publishedAt) + '</span>' +
-          '<span>首通 ' + (s.firstCompletedAt ? UI.formatDate(s.firstCompletedAt) : '尚未完成') + '</span>' +
-          '<span>存活 ' + (s.firstCompletedAt ? '首通前 ' + alive : '已 ' + alive) + '</span>' +
+          '<span>全题解出 ' + (s.firstCompletedAt ? UI.formatDate(s.firstCompletedAt) : '尚未完成') + '</span>' +
+          '<span>存活 ' + (s.firstCompletedAt ? '完成前 ' + alive : '已 ' + alive) + '</span>' +
         '</div>' +
       '</div>' +
-      '<div class="community-bar" role="progressbar" aria-label="全站平均完成度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + (s.progressRate || 0) + '"><i style="width:' + Math.max(0, Math.min(100, s.progressRate || 0)) + '%"></i></div>' +
+      '<div class="community-bar" role="progressbar" aria-label="社区小题完成度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + (s.progressRate || 0) + '"><i style="width:' + Math.max(0, Math.min(100, s.progressRate || 0)) + '%"></i></div>' +
       (catRows ? '<div class="community-cats">' + catRows + '</div>' : '') +
+      '<div class="small">首解贡献 · 每题只计首位解出者，作者试玩不计入</div>' +
+      UI.contributionChart(s) +
       (guest
         ? '<div class="community-guest-note">游客模式：可以试玩，进度不计入全站。' +
           '<a href="account.html?next=' + encodeURIComponent('play.html?community=' + state.community.id) + '">登录 / 注册</a></div>'
@@ -1207,7 +1209,7 @@
             '<a href="account.html?next=' + encodeURIComponent('play.html?community=' + state.community.id) + '">查看账号</a></div>'
           : '') +
       (state.community.canViewAnswers
-        ? '<div class="community-author-note">你是作者：可以点顶部「标答」查看自己的答案线，并与当前进度对照。</div>'
+        ? '<div class="community-author-note">作者试玩仅保留个人进度。可以点顶部「标答」查看自己的答案线，并与当前进度对照。</div>'
         : '');
   }
 

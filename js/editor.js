@@ -1343,8 +1343,8 @@
     const p = state.puzzle;
     const body =
       '<div class="input-row">' +
-        '<div class="field"><label for="sizeW">列数（x）</label><input class="input" id="sizeW" type="number" min="3" max="16" value="' + p.width + '" inputmode="numeric"></div>' +
-        '<div class="field"><label for="sizeH">行数（y）</label><input class="input" id="sizeH" type="number" min="3" max="16" value="' + p.height + '" inputmode="numeric"></div>' +
+        '<div class="field"><label for="sizeW">列数（x）</label><input class="input" id="sizeW" type="number" min="3" max="' + C.MAX_BOARD + '" value="' + p.width + '" inputmode="numeric"></div>' +
+        '<div class="field"><label for="sizeH">行数（y）</label><input class="input" id="sizeH" type="number" min="3" max="' + C.MAX_BOARD + '" value="' + p.height + '" inputmode="numeric"></div>' +
       '</div>' +
       '<div class="callout callout-info">' + UI.icon('info', 17) +
         '<span>调整尺寸会保留范围内的字母；越出边界的字母与失效标答会被移除。穿越边界时，棋盘尺寸改变会重新计算距离。</span>' +
@@ -1360,8 +1360,8 @@
           label: '应用尺寸',
           primary: true,
           onClick: async ctx => {
-            const W = Math.max(3, Math.min(16, Math.round(Number(ctx.body.querySelector('#sizeW').value) || p.width)));
-            const H = Math.max(3, Math.min(16, Math.round(Number(ctx.body.querySelector('#sizeH').value) || p.height)));
+            const W = Math.max(3, Math.min(C.MAX_BOARD, Math.round(Number(ctx.body.querySelector('#sizeW').value) || p.width)));
+            const H = Math.max(3, Math.min(C.MAX_BOARD, Math.round(Number(ctx.body.querySelector('#sizeH').value) || p.height)));
             if (W === p.width && H === p.height) return;
             let lost = 0;
             for (let y = 0; y < p.height; y++) {
@@ -1685,7 +1685,7 @@
         preview.innerHTML =
           '<span class="label">玩家将看到</span>' +
           UI.escapeHtml(C.describeCondition(cond)) +
-          (wrapDraft ? ' <span class="chip gold" style="height:20px;font-size:10px;margin-left:4px">可穿越边界 *</span>' : '');
+          (wrapDraft ? ' <span class="chip gold" style="height:20px;font-size:10px;margin-left:4px">可穿越边界</span>' : '');
       }
       const canon = bodyEl.querySelector('#setCanon');
       if (canon) {

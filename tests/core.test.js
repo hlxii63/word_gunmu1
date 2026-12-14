@@ -320,4 +320,20 @@ test('旧版整关穿越开关会迁移到每个单词', () => {
   assert.strictEqual(C.puzzleHasWrap(fresh), false);
 });
 
+test('99×99 上高次幂整除精确等价，非整除不会被舍入', () => {
+  const board = C.newPuzzle({width:99,height:99});
+  assert.equal(board.letters.length, 9801);
+  const a = {expr:'(n^14-n^2)/2016',set:'Z'};
+  const b = {expr:'(n^6-n^2)/32',set:'ℤ'};
+  const result = C.checkEquivalence(board, b, a);
+  assert.equal(result.total, 38808);
+  assert.ok(result.ok);
+  assert.ok(C.evalCondition(a, C.stepMetrics({x:0,y:0},{x:8,y:1},99,99,false)));
+  assert.ok(!C.evalCondition(a, C.stepMetrics({x:0,y:0},{x:98,y:98},99,99,false)));
+  assert.equal(C.checkEquivalence({...board,wrap:true}, a, b).total, 9800);
+  board.letters[0] = 'A'; board.letters[98] = 'B';
+  const paths = C.findPaths({letters:board.letters,W:99,H:99,wrap:true,word:'AB',condition:{expr:'n',set:'{1}'}});
+  assert.deepEqual(paths.paths, [[[0,0],[98,0]]]);
+});
+
 console.log('\nall tests passed.');

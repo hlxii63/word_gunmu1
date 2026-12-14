@@ -131,6 +131,17 @@
       showNotice('info', '游客可以浏览和试玩所有社区关卡。注册并通过开发者审核后，才能上传关卡、保存进度并计入全站统计。');
       return;
     }
+    if (user.shared) {
+      els.authSlot.innerHTML = '<button class="btn btn-soft btn-sm" type="button">' + UI.escapeHtml(user.displayName) + ' · 改昵称</button>';
+      els.authSlot.querySelector('button').onclick = () => {
+        const name = window.prompt('公开昵称（最多 20 字）。身份保存在本浏览器，修改昵称不改变已有署名。', user.displayName);
+        if (name !== null) {
+          state.me = API.setNickname(name);
+          renderAuth();
+        }
+      };
+      return;
+    }
     const initial = (user.displayName || user.username || '字').slice(0, 1).toUpperCase();
     const role = user.role === 'developer' ? '开发者' : user.status === 'pending' ? '待审核' : user.status === 'restricted' ? '已限制' : '玩家';
     els.authSlot.innerHTML =
@@ -246,7 +257,7 @@
     const startTime = Date.parse(level.publishedAt || level.createdAt || '');
     const endTime = stats.firstCompletedAt ? Date.parse(stats.firstCompletedAt) : Date.now();
     const alive = formatSpan(startTime ? (endTime - startTime) / 1000 : 0);
-    const survival = stats.firstCompletedAt ? '首通前 ' + alive : '已存活 ' + alive;
+    const survival = stats.firstCompletedAt ? '完成前 ' + alive : '已存活 ' + alive;
     const metaLine = stats.players
       ? stats.players + ' 人挑战 · ' + stats.completed + ' 人通关' +
         (stats.avgSeconds ? ' · 平均 ' + C.formatDuration(stats.avgSeconds * 1000) : '')
@@ -255,6 +266,9 @@
     const actions = [
       '<a class="btn btn-soft btn-sm" href="play.html?community=' + encodeURIComponent(level.id) + '">' + UI.icon('play', 14) + '试玩</a>'
     ];
+    if (API.markLegacyAuthor && level.author.id === 'owner' && !level.isOwner) {
+      actions.push('<button type="button" class="btn btn-ghost btn-sm" data-act="legacy" data-id="' + UI.escapeHtml(level.id) + '">我是原作者</button>');
+    }
     if (level.canViewAnswers) {
       actions.push('<a class="btn btn-ghost btn-sm" href="play.html?community=' + encodeURIComponent(level.id) + '&answers=1" title="只有作者可以查看标答">' + UI.icon('flag', 14) + '标答对照</a>');
     }
@@ -264,7 +278,7 @@
     return '<article class="community-card" data-id="' + UI.escapeHtml(level.id) + '">' +
       '<div class="community-card-top">' +
         '<div style="min-width:0">' +
-          '<div class="community-card-title">' + UI.escapeHtml(level.title) + (level.wrap ? '<span class="wrap-star" title="有单词可穿越边界">*</span>' : '') + '</div>' +
+          '<div class="community-card-title">' + UI.escapeHtml(level.title) + '</div>' +
           '<div class="community-card-author">作者 <a href="' + authorHref + '">' + UI.escapeHtml(level.author.displayName) + '</a>' +
             '<span class="dot"></span><span>' + UI.formatDate(level.publishedAt) + '</span>' +
             '<span class="dot"></span><span class="mono">' + level.width + ' × ' + level.height + '</span>' +
@@ -275,18 +289,19 @@
       (level.description ? '<p class="community-card-desc">' + UI.escapeHtml(level.description) + '</p>' : '') +
       '<div class="level-words">' + (chips || '<span class="muted small">未分类</span>') + '</div>' +
       '<div class="community-progress">' +
-        '<div class="community-progress-head"><span>全站完成度</span><strong>' + rate + '%</strong></div>' +
+        '<div class="community-progress-head"><span>社区完成 ' + stats.totalFound + '/' + stats.required + ' 题</span><strong>' + rate + '%</strong></div>' +
         '<div class="community-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + rate + '"><i style="width:' + rate + '%"></i></div>' +
         '<div class="community-progress-sub"><span>' + UI.escapeHtml(metaLine) + '</span><span>' + level.wordCount + ' 个单词 · ' + level.requiredCount + ' 条线</span></div>' +
       '</div>' +
+      UI.contributionChart(stats) +
       '<div class="community-times">' +
         '<div><span>创建时间</span><strong>' + UI.formatDate(level.publishedAt) + '</strong></div>' +
         '<div><span>完成时间</span><strong>' + first + '</strong></div>' +
         '<div><span>存活时长</span><strong>' + survival + '</strong></div>' +
       '</div>' +
       '<div class="community-card-foot">' +
-        '<span class="level-status ' + (stats.completed ? 'good' : stats.players ? 'warn' : '') + '"><span class="badge-dot"></span>' +
-          (stats.completed ? '已有玩家通关' : stats.players ? '等待首位通关' : '等待挑战') + '</span>' +
+        '<span class="level-status ' + (rate === 100 ? 'good' : stats.players ? 'warn' : '') + '"><span class="badge-dot"></span>' +
+          (rate === 100 ? '全部小题已解出' : stats.players ? '等待更多首解' : '等待挑战') + '</span>' +
         '<div class="btn-row" style="gap:4px">' + actions.join('') + '</div>' +
       '</div>' +
     '</article>';
@@ -306,6 +321,14 @@
   }
 
   async function onGridClick(event) {
+    const legacy = event.target.closest('[data-act="legacy"]');
+    if (legacy) {
+      if (await UI.confirm({title:'在本机启用作者试玩？', message:'旧版没有保存个人身份。确认后，此浏览器在本关的解答将不再增加社区进度。', okLabel:'我是原作者'})) {
+        API.markLegacyAuthor(legacy.dataset.id);
+        await load(1, true);
+      }
+      return;
+    }
     const btn = event.target.closest('[data-act="delete"]');
     if (!btn) return;
     event.preventDefault();

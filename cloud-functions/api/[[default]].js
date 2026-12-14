@@ -309,7 +309,7 @@ async function levelRoute(ctx, parts, method) {
     assertWriteHeader(request);
     rateLimit('verify:' + current.user.id, 300, 60 * 1000);
     const body = await readBody(request);
-    const result = await verifyPath(level, current.user.id, body.wordId, body.path, body.elapsedMs);
+    const result = await verifyPath(level, current.user.id, body.wordId, body.path, body.elapsedMs, current.user.displayName || current.user.username);
     return json({ ok: true, ...result });
   }
 

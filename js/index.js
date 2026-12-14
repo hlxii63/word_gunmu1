@@ -143,7 +143,7 @@
     return '<article class="level-card">' +
       '<div class="level-card-top">' +
         '<div style="min-width:0">' +
-          '<div class="level-name">' + UI.escapeHtml(p.name) + (anyWrap ? '<span class="wrap-star" title="有单词可以穿越边界">*</span>' : '') + '</div>' +
+          '<div class="level-name">' + UI.escapeHtml(p.name) + '</div>' +
           '<div class="meta-line" style="margin-top:6px">' +
             '<span>' + p.width + ' × ' + p.height + '</span><span class="dot"></span>' +
             '<span>' + words.length + ' 个单词</span><span class="dot"></span>' +
@@ -190,12 +190,12 @@
         '<input class="input" id="newName" maxlength="40" value="我的关卡 ' + (levels.length + 1) + '" autocomplete="off">' +
       '</div>' +
       '<div class="input-row">' +
-        '<div class="field"><label for="newW">列数（x）</label><input class="input" id="newW" type="number" min="3" max="16" value="6" inputmode="numeric"></div>' +
-        '<div class="field"><label for="newH">行数（y）</label><input class="input" id="newH" type="number" min="3" max="16" value="6" inputmode="numeric"></div>' +
+        '<div class="field"><label for="newW">列数（x）</label><input class="input" id="newW" type="number" min="3" max="' + C.MAX_BOARD + '" value="6" inputmode="numeric"></div>' +
+        '<div class="field"><label for="newH">行数（y）</label><input class="input" id="newH" type="number" min="3" max="' + C.MAX_BOARD + '" value="6" inputmode="numeric"></div>' +
         '<div class="field"><label for="newDiff">预估难度</label><input class="input" id="newDiff" type="number" min="1" max="10" value="3" inputmode="numeric"></div>' +
       '</div>' +
       '<div class="callout callout-info">' + UI.icon('info', 17) +
-        '<span>创建后可以先放字母、再加单词。棋盘尺寸最大 16 × 16；标答需要之后逐条录入。</span>' +
+        '<span>创建后可以先放字母、再加单词。棋盘尺寸最大 99 × 99；标答需要之后逐条录入。</span>' +
       '</div>';
     UI.openModal({
       title: '新建关卡',
@@ -209,8 +209,8 @@
           icon: 'arrowRight',
           onClick: ctx => {
             const name = String(ctx.body.querySelector('#newName').value || '').trim() || '未命名关卡';
-            const width = Math.max(3, Math.min(16, Math.round(Number(ctx.body.querySelector('#newW').value) || 6)));
-            const height = Math.max(3, Math.min(16, Math.round(Number(ctx.body.querySelector('#newH').value) || 6)));
+            const width = Math.max(3, Math.min(C.MAX_BOARD, Math.round(Number(ctx.body.querySelector('#newW').value) || 6)));
+            const height = Math.max(3, Math.min(C.MAX_BOARD, Math.round(Number(ctx.body.querySelector('#newH').value) || 6)));
             const difficulty = Math.max(1, Math.min(10, Math.round(Number(ctx.body.querySelector('#newDiff').value) || 3)));
             const puzzle = C.newPuzzle({ name, width, height, difficulty });
             const saved = S.savePuzzle(puzzle);

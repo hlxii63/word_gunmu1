@@ -57,16 +57,30 @@
     cachedMe = null;
   }
 
-  function ownerUser() {
-    return {
-      id: 'owner',
-      username: OWNER,
-      displayName: cfg.ownerName || OWNER,
-      status: 'active',
-      role: 'user',
-      createdAt: null,
-      shared: true
-    };
+  function localPlayer() {
+    let id = localStorage.getItem('wg.gg.playerId');
+    if (!id) {
+      id = C.newId('player');
+      localStorage.setItem('wg.gg.playerId', id);
+    }
+    const username = '玩家' + id.slice(-6);
+    const displayName = localStorage.getItem('wg.gg.nickname') || username;
+    return {id, username, displayName, status: 'active', role: 'user', createdAt: null, shared: true};
+  }
+
+  // 旧关卡只有共用的 owner 标记，原作者可在本机选择仅试玩。
+  function isAuthor(level, player) {
+    return !!player && (level.authorId === player.id ||
+      (level.authorId === 'owner' && localStorage.getItem('wg.gg.author.' + level.id) === '1'));
+  }
+
+  function markLegacyAuthor(id) {
+    localStorage.setItem('wg.gg.author.' + id, '1');
+  }
+
+  function setNickname(value) {
+    localStorage.setItem('wg.gg.nickname', String(value).trim().slice(0, 20));
+    return cachedMe = localPlayer();
   }
 
   let cachedMe = null;
@@ -243,48 +257,7 @@
     return (puzzle.words || []).reduce((n, word) => n + Math.max(1, Number(word.repeat) || 1), 0);
   }
 
-  function publicStats(level, stats) {
-    const raw = stats || emptyStats();
-    const players = Math.max(0, Number(raw.players) || 0);
-    const completed = Math.min(players, Math.max(0, Number(raw.completed) || 0));
-    const required = Math.max(1, Number(level.requiredCount) || requiredCount(level.puzzle));
-    const totalFound = Math.max(0, Number(raw.totalFound) || 0);
-    const wordFound = raw.wordFound && typeof raw.wordFound === 'object' ? raw.wordFound : {};
-    const words = (level.puzzle.words || []).map(word => {
-      const found = Math.max(0, Number(wordFound[word.id]) || 0);
-      const slots = players * Math.max(1, Number(word.repeat) || 1);
-      return {
-        id: word.id,
-        text: word.text,
-        repeat: Math.max(1, Number(word.repeat) || 1),
-        found,
-        rate: slots ? Math.round((found / slots) * 100) : 0
-      };
-    });
-    const categories = C.categoriesInOrder(level.puzzle).map(name => {
-      const list = (level.puzzle.words || []).filter(word => C.categoryName(word) === name);
-      const slots = players * list.reduce((n, word) => n + Math.max(1, Number(word.repeat) || 1), 0);
-      const found = list.reduce((n, word) => n + Math.max(0, Number(wordFound[word.id]) || 0), 0);
-      return { name, words: list.length, found, slots, rate: slots ? Math.round((found / slots) * 100) : 0 };
-    });
-    const first = raw.firstCompletedAt || null;
-    const start = level.publishedAt ? new Date(level.publishedAt).getTime() : Date.now();
-    const survivalEnd = first ? new Date(first).getTime() : Date.now();
-    return {
-      players,
-      completed,
-      completionRate: players ? Math.round((completed / players) * 100) : 0,
-      progressRate: players && required ? Math.round((totalFound / (players * required)) * 100) : 0,
-      totalFound,
-      avgSeconds: completed ? Math.round((Number(raw.totalElapsedMs) || 0) / completed / 1000) : 0,
-      firstCompletedAt: first,
-      lastCompletedAt: raw.lastCompletedAt || null,
-      survivalSeconds: Math.max(0, Math.round((survivalEnd - start) / 1000)),
-      required,
-      words,
-      categories
-    };
-  }
+  const publicStats = C.communityStats;
 
   function authorOf(level) {
     return {
@@ -325,9 +298,9 @@
       publishedAt: level.publishedAt,
       updatedAt: level.updatedAt,
       stats,
-      isOwner: !!viewer && viewer.id === level.authorId,
+      isOwner: isAuthor(level, viewer),
       canDelete: !!viewer,
-      canViewAnswers: !!viewer,
+      canViewAnswers: isAuthor(level, viewer),
       canManage: false
     };
   }
@@ -376,64 +349,27 @@
     try { localStorage.setItem('wg.gg.started.' + levelId, '1'); } catch (_) { /* 忽略 */ }
   }
 
-  /* ---------------- 统计批量回写 ---------------- */
-
-  const pendingStats = new Map();
-  let flushTimer = null;
-
-  function mergeStats(base, patch) {
-    const merged = Object.assign({}, base || emptyStats(), { wordFound: Object.assign({}, (base && base.wordFound) || {}) });
-    merged.players = (Number(merged.players) || 0) + (Number(patch.players) || 0);
-    merged.completed = (Number(merged.completed) || 0) + (Number(patch.completed) || 0);
-    merged.totalFound = (Number(merged.totalFound) || 0) + (Number(patch.totalFound) || 0);
-    merged.totalElapsedMs = (Number(merged.totalElapsedMs) || 0) + (Number(patch.totalElapsedMs) || 0);
-    Object.keys(patch.wordFound || {}).forEach(wordId => {
-      merged.wordFound[wordId] = (Number(merged.wordFound[wordId]) || 0) + Number(patch.wordFound[wordId] || 0);
+  // 在获得最新 sha 后判断首解。冲突重试时保留已经提交的首解者。
+  async function updateStats(id, player, wordId, completion) {
+    const started = readStarted(id);
+    const result = await mutate(db => {
+      const level = db.levels[id];
+      if (!level || level.status !== 'published') throw new ApiError('关卡已下架。');
+      const stats = level.stats || (level.stats = emptyStats());
+      if (!isAuthor(level, player)) {
+        if (!started) stats.players = (stats.players || 0) + 1;
+        if (wordId) C.recordFirstSolve(level, stats, wordId, player);
+        if (completion) {
+          stats.completed = (stats.completed || 0) + 1;
+          stats.totalElapsedMs = (stats.totalElapsedMs || 0) + completion.elapsedMs;
+          stats.lastCompletedAt = completion.completedAt;
+        }
+        stats.updatedAt = C.nowIso();
+      }
+      return publicStats(level, stats);
     });
-    if (patch.firstCompletedAt && !merged.firstCompletedAt) merged.firstCompletedAt = patch.firstCompletedAt;
-    if (patch.lastCompletedAt) merged.lastCompletedAt = patch.lastCompletedAt;
-    return merged;
-  }
-
-  function viewStats(level) {
-    return publicStats(level, mergeStats(level.stats, pendingStats.get(level.id) || {}));
-  }
-
-  function queueStats(levelId, patch) {
-    const current = pendingStats.get(levelId) || {};
-    const next = {
-      players: (current.players || 0) + (patch.players || 0),
-      completed: (current.completed || 0) + (patch.completed || 0),
-      totalFound: (current.totalFound || 0) + (patch.totalFound || 0),
-      totalElapsedMs: (current.totalElapsedMs || 0) + (patch.totalElapsedMs || 0),
-      wordFound: Object.assign({}, current.wordFound || {}),
-      firstCompletedAt: current.firstCompletedAt || patch.firstCompletedAt || null,
-      lastCompletedAt: patch.lastCompletedAt || current.lastCompletedAt || null
-    };
-    Object.keys(patch.wordFound || {}).forEach(wordId => {
-      next.wordFound[wordId] = (next.wordFound[wordId] || 0) + patch.wordFound[wordId];
-    });
-    pendingStats.set(levelId, next);
-    if (!flushTimer) flushTimer = setTimeout(flushStats, 1800);
-  }
-
-  async function flushStats() {
-    flushTimer = null;
-    const entries = [...pendingStats.entries()];
-    if (!entries.length) return;
-    pendingStats.clear();
-    try {
-      await mutate(db => {
-        entries.forEach(([levelId, patch]) => {
-          const level = db.levels[levelId];
-          if (!level) return;
-          level.stats = mergeStats(level.stats, patch);
-          level.stats.updatedAt = C.nowIso();
-        });
-      });
-    } catch (_) {
-      // 统计只是锦上添花，失败就算了，下次再写。
-    }
+    markStarted(id);
+    return result;
   }
 
   /* ---------------- 校验 ---------------- */
@@ -445,8 +381,8 @@
     } catch (err) {
       throw new ApiError(err.message || '题目格式不正确。', { status: 400, code: 'invalid_puzzle' });
     }
-    if (puzzle.width > 16 || puzzle.height > 16) {
-      throw new ApiError('社区关卡最大 16 × 16。', { status: 400, code: 'invalid_puzzle' });
+    if (puzzleInput.width > C.MAX_BOARD || puzzleInput.height > C.MAX_BOARD) {
+      throw new ApiError('社区关卡最大 99 × 99。', { status: 400, code: 'invalid_puzzle' });
     }
     if (!puzzle.words.length) throw new ApiError('关卡还没有单词。', { status: 400, code: 'no_words' });
     if (puzzle.words.length > MAX_WORDS) {
@@ -526,7 +462,7 @@
   function me(force) {
     if (meLoaded && !force) return Promise.resolve(cachedMe);
     const t = token();
-    cachedMe = t ? ownerUser() : null;
+    cachedMe = t ? localPlayer() : null;
     meLoaded = true;
     return Promise.resolve(cachedMe);
   }
@@ -558,7 +494,7 @@
     let words = 0;
     let progressSum = 0;
     levels.forEach(level => {
-      const stats = viewStats(level);
+      const stats = publicStats(level, level.stats);
       starts += stats.players;
       completions += stats.completed;
       words += level.wordCount || 0;
@@ -623,16 +559,15 @@
     const at = C.nowIso();
     if (!progress) {
       progress = {
-        levelId: id, userId: 'owner', found: {}, elapsedMs: 0, completed: false,
+        levelId: id, userId: localPlayer().id, found: {}, elapsedMs: 0, completed: false,
         startedAt: at, completedAt: null, updatedAt: at
       };
       writeLocalProgress(progress);
     }
-    if (!readStarted(id)) {
-      markStarted(id);
-      queueStats(id, { players: 1 });
-    }
-    return { progress: publicProgress(progress), stats: viewStats(level) };
+    const player = localPlayer();
+    const stats = !isAuthor(level, player) && !readStarted(id)
+      ? await updateStats(id, player) : publicStats(level, level.stats);
+    return { progress: publicProgress(progress), stats };
   }
 
   function findWord(level, wordId) {
@@ -658,7 +593,7 @@
     const path = validateWordPath(level, word, rawPath);
     const pathKey = C.pathKey(path);
     const current = readLocalProgress(id) || {
-      levelId: id, userId: 'owner', found: {}, elapsedMs: 0, completed: false,
+      levelId: id, userId: localPlayer().id, found: {}, elapsedMs: 0, completed: false,
       startedAt: C.nowIso(), completedAt: null, updatedAt: C.nowIso()
     };
     current.found = current.found && typeof current.found === 'object' ? current.found : {};
@@ -672,27 +607,21 @@
     list.push(path);
     current.found[word.id] = list;
     current.elapsedMs = Math.max(Number(current.elapsedMs) || 0, Math.min(86400000, Math.max(0, Number(elapsedMs) || 0)));
-    const patch = { totalFound: 1, wordFound: { [word.id]: 1 } };
+    const player = localPlayer();
     const allDone = (level.puzzle.words || []).every(item => {
       const found = Array.isArray(current.found[item.id]) ? current.found[item.id].length : 0;
       return found >= Math.max(1, Number(item.repeat) || 1);
     });
-    if (allDone && !current.completed) {
+    const finished = allDone && !current.completed;
+    if (finished) {
       current.completed = true;
       current.completedAt = C.nowIso();
-      patch.completed = 1;
-      patch.totalElapsedMs = current.elapsedMs;
-      patch.firstCompletedAt = current.completedAt;
-      patch.lastCompletedAt = current.completedAt;
     }
     current.updatedAt = C.nowIso();
+    const stats = isAuthor(level, player) ? publicStats(level, level.stats)
+      : await updateStats(id, player, word.id, finished ? current : null);
     writeLocalProgress(current);
-    if (!readStarted(id)) {
-      markStarted(id);
-      patch.players = 1;
-    }
-    queueStats(id, patch);
-    return { progress: publicProgress(current), stats: publicStats(level, mergeStats(level.stats, pendingStats.get(id) || {})) };
+    return {progress: publicProgress(current), stats};
   }
 
   async function saveElapsed(id, elapsedMs) {
@@ -712,12 +641,13 @@
     const db = await loadDB();
     const level = db.levels[id];
     if (!level) throw new ApiError('这道题不存在或已经下架。', { status: 404, code: 'level_not_found' });
-    return { stats: viewStats(level) };
+    return { stats: publicStats(level, level.stats) };
   }
 
   async function getAnswers(id) {
     const db = await loadDB();
     const level = db.levels[id];
+    if (level && !isAuthor(level, localPlayer())) throw new ApiError('只有作者可以查看标答。', {status: 403});
     if (!level || !level.answers) throw new ApiError('这道题的标答不存在。', { status: 404, code: 'answer_missing' });
     return { solutions: level.answers.solutions || {}, checks: level.answers.checks || {} };
   }
@@ -737,11 +667,12 @@
     puzzle.meta = puzzle.meta || {};
     puzzle.meta.createdAt = created;
     puzzle.meta.updatedAt = created;
+    const player = localPlayer();
     const level = {
       id,
-      authorId: 'owner',
-      authorUsername: OWNER,
-      authorName: cfg.ownerName || OWNER,
+      authorId: player.id,
+      authorUsername: player.username,
+      authorName: player.displayName,
       title,
       description,
       puzzle,
@@ -773,30 +704,17 @@
   async function listPlayers(q) {
     const db = await loadDB();
     const levels = visibleLevels(db).filter(level => level.status === 'published');
-    if (!levels.length) return { items: [], total: 0 };
-    const user = ownerUser();
-    const publishedLevels = levels.filter(level => level.authorId === user.id).length;
-    const profile = {
-      user,
-      publishedLevels,
-      completedLevels: 0,
-      lastCompletedAt: null
-    };
+    const users = new Map(levels.map(level => [level.authorId, authorOf(level)]));
     const keyword = String(q || '').trim().toLowerCase();
-    if (keyword && ![user.username, user.displayName].join(' ').toLowerCase().includes(keyword)) {
-      return { items: [], total: 0 };
-    }
-    return { items: [profile.user], total: 1 };
+    const items = [...users.values()].filter(user => [user.username, user.displayName].join(' ').toLowerCase().includes(keyword));
+    return {items, total: items.length};
   }
 
   async function getPlayer(id) {
     const db = await loadDB();
-    const user = ownerUser();
-    if (id !== user.id && id !== user.username) {
-      throw new ApiError('找不到这个玩家。', { status: 404, code: 'player_not_found' });
-    }
-    const levels = visibleLevels(db).filter(level => level.status === 'published' && level.authorId === user.id);
-    return { user, publishedLevels: levels.length, completedLevels: 0, lastCompletedAt: null };
+    const levels = visibleLevels(db).filter(level => level.status === 'published' && (level.authorId === id || level.authorUsername === id));
+    if (!levels.length) throw new ApiError('找不到这个玩家。', {status: 404, code: 'player_not_found'});
+    return {user: authorOf(levels[0]), publishedLevels: levels.length, completedLevels: 0, lastCompletedAt: null};
   }
 
   async function adminOverview() {
@@ -805,7 +723,7 @@
   }
 
   async function adminUsers() {
-    return { items: [ownerUser()], total: 1 };
+    return { items: [localPlayer()], total: 1 };
   }
 
   async function adminLevels() {
@@ -829,7 +747,7 @@
     token,
     setToken,
     resetCache() { dbCache = null; },
-    me, setMe, login, register, logout,
+    me, setMe, setNickname, markLegacyAuthor, login, register, logout,
     overview, listLevels, getLevel, startLevel, checkPath, verifyPath, saveElapsed,
     getProgress, getStats, getAnswers, uploadLevel, deleteLevel,
     listPlayers, getPlayer,

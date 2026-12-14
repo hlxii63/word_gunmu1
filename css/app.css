@@ -366,7 +366,6 @@ svg { display: block; }
 .chip.mono { font-family: var(--mono); font-weight: 500; }
 
 .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
-.wrap-star { color: var(--gold); font-weight: 800; }
 
 .meta-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
 .meta-line .dot { width: 3px; height: 3px; border-radius: 50%; background: var(--line-strong); }
@@ -474,7 +473,6 @@ svg { display: block; }
 .level-card:hover { transform: translateY(-2px); box-shadow: var(--shadow); border-color: var(--line-strong); }
 .level-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .level-name { font-family: var(--serif); font-size: 21px; line-height: 1.25; font-weight: 700; letter-spacing: -.01em; }
-.level-name .wrap-star { font-size: 17px; vertical-align: 2px; }
 .level-diff {
   flex: none;
   min-width: 42px;
@@ -1058,7 +1056,6 @@ svg { display: block; }
 .play-head { padding: 20px; margin-bottom: 14px; }
 .play-title-row { display: flex; align-items: flex-start; gap: 12px; justify-content: space-between; }
 .play-title { font-family: var(--serif); font-size: clamp(25px, 4.8vw, 36px); line-height: 1.18; letter-spacing: -.02em; }
-.play-title .wrap-star { font-size: .7em; }
 .play-meta { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-top: 9px; }
 .condition-banner {
   margin-top: 13px;
@@ -1755,3 +1752,12 @@ body.modal-open { overflow: hidden; }
   .static-banner { padding: 8px 12px; font-size: 12px; }
   .static-banner-links { flex: 1 1 100%; padding-left: 16px; }
 }
+
+/* 社区首解贡献 */
+.solve-chart { display:flex; gap:16px; align-items:center; margin:12px 0; }
+.solve-chart > div { width:min(28%,112px); aspect-ratio:1; border-radius:50%; flex:none; }
+.solve-chart ul { margin:0; padding:0; flex:1; min-width:0; max-height:168px; overflow:auto; }
+.solve-chart li { display:flex; align-items:center; gap:7px; padding:4px 0; font-size:12px; }
+.solve-chart li span { overflow-wrap:anywhere; }
+.solve-chart li i { width:9px; height:9px; border-radius:50%; flex:none; }
+.solve-chart li b { margin-left:auto; white-space:nowrap; font-variant-numeric:tabular-nums; }

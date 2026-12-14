@@ -85,7 +85,7 @@ async function main() {
   assert.equal(API.backend, 'gitee');
 
   const me = await API.me(true);
-  assert.equal(me.username, 'hlxii63');
+  assert.match(me.id, /^player/);
   assert.equal(me.status, 'active');
 
   const empty = await API.listLevels({});
@@ -101,7 +101,7 @@ async function main() {
   assert.equal(list.total, 1);
   const card = list.items[0];
   assert.equal(card.title, '邻格测试');
-  assert.equal(card.author.username, 'hlxii63');
+  assert.equal(card.author.id, me.id);
   assert.equal(card.canViewAnswers, true);
   assert.ok(card.categories.length > 0);
 
@@ -111,7 +111,7 @@ async function main() {
 
   const started = await API.startLevel(uploaded.levelId);
   assert.equal(started.progress.completed, false);
-  assert.equal(started.stats.players, 1);
+  assert.equal(started.stats.players, 0);
 
   /* 用标答里的第一条线验证进度 */
   const solutions = answer.solutions;
@@ -120,7 +120,7 @@ async function main() {
   const firstPath = solutions[firstWordId][0];
   const verified = await API.verifyPath(uploaded.levelId, firstWordId, firstPath, 4200);
   assert.equal(verified.progress.found[firstWordId].length, 1);
-  assert.ok(verified.stats.words.find(w => w.id === firstWordId).found >= 1);
+  assert.equal(verified.stats.totalFound, 0);
 
   await assert.rejects(
     () => API.verifyPath(uploaded.levelId, firstWordId, firstPath, 4200),
@@ -135,10 +135,28 @@ async function main() {
   const answers = await API.getAnswers(uploaded.levelId);
   assert.deepEqual(Object.keys(answers.solutions).sort(), Object.keys(solutions).sort());
 
-  /* 统计会攒一批再写回去 */
-  const stats = await API.getStats(uploaded.levelId);
-  assert.equal(stats.stats.players, 1);
-  assert.equal(stats.stats.totalFound, 1);
+  storage.clear();
+  await API.me(true);
+  const alice = API.setNickname('甲');
+  await API.startLevel(uploaded.levelId);
+  conflictOnce = true;
+  const one = await API.verifyPath(uploaded.levelId, firstWordId, firstPath, 100);
+  assert.equal(one.stats.totalFound, 1);
+  storage.clear();
+  await API.me(true);
+  API.setNickname('乙');
+  const two = await API.startLevel(uploaded.levelId);
+  assert.equal(two.stats.progressRate, one.stats.progressRate);
+  const again = await API.verifyPath(uploaded.levelId, firstWordId, firstPath, 100);
+  assert.equal(again.stats.totalFound, 1);
+  assert.equal(again.stats.contributors[0].id, alice.id);
+  const second = Object.keys(solutions)[1];
+  const next = await API.verifyPath(uploaded.levelId, second, solutions[second][0], 200);
+  assert.equal(next.stats.totalFound, 2);
+  assert.deepEqual(next.stats.contributors.map(c => c.count), [1,1]);
+  assert.equal(next.stats.words.find(w => w.id === second).solver.displayName, '乙');
+  API.resetCache();
+  assert.equal((await API.getStats(uploaded.levelId)).stats.totalFound, 2);
 
   /* 写冲突时自动重试 */
   conflictOnce = true;

@@ -84,7 +84,7 @@ GET    /api/levels/:id/answers  仅作者本人
 上传校验：
 
 1. `normalizePuzzle` / `normalizeAnswer`；
-2. 棋盘 ≤ 16×16，单词 ≤ 120；
+2. 棋盘 ≤ 99×99，单词 ≤ 120；
 3. 每个单词的有效标答数 ≥ `repeat`；
 4. 拒绝失效标答、未知单词 id；
 5. 如果答案带 `checks`，逐词检查与距离条件等价；
@@ -112,12 +112,12 @@ GET /api/players/:id
 
 - 玩家点“验证”后，前端把 `wordId + path + elapsedMs` 提交给 `/verify`。
 - 服务端用与浏览器相同的 `js/core.js` 校验字母、直线、每词条件、重复路径，再写入个人进度。
-- 每条新路径会让 `stats.totalFound`、`stats.wordFound[wordId]` 加一。
-- 首次完成时记录 `firstCompletedAt`、`completed`、`elapsedMs`。
+- 每个单词的首位非作者解题人记录在 `stats.firstSolves[wordId]`。作者试玩只记个人进度。
+- 最后一道小题获得首解时，社区完成时间确定。个人通关单独记录。
 - 社区页和试玩页都用聚合值计算：
-  - `progressRate = totalFound / (players × requiredCount)`：全站平均完成度；
+  - `progressRate = 已解小题数 / 小题总数`，重复解答不增加进度；
   - `completionRate = completed / players`：通关率；
-  - 分类完成率 = 分类已找到条数 / 分类总条数。
+  - 分类完成率 = 分类已解小题数 / 分类小题数。
 - 存活时长：未完成时 `now - publishedAt`，完成后 `firstCompletedAt - publishedAt`。
 - 游客 / 待审核用户只使用 `/check` 校验，不写进度、不计入统计。
 

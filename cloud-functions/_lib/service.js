@@ -48,45 +48,7 @@ export function canManageLevel(user, level) {
 }
 
 export function publicStats(level, stats) {
-  const players = Math.max(0, Number(stats.players) || 0);
-  const completed = Math.min(players, Math.max(0, Number(stats.completed) || 0));
-  const required = Math.max(1, Number(level.requiredCount) || requiredCount(level.puzzle));
-  const totalFound = Math.max(0, Number(stats.totalFound) || 0);
-  const wordFound = stats.wordFound && typeof stats.wordFound === 'object' ? stats.wordFound : {};
-  const words = (level.puzzle.words || []).map(word => {
-    const found = Math.max(0, Number(wordFound[word.id]) || 0);
-    const slots = players * Math.max(1, Number(word.repeat) || 1);
-    return {
-      id: word.id,
-      text: word.text,
-      repeat: Math.max(1, Number(word.repeat) || 1),
-      found,
-      rate: slots ? Math.round((found / slots) * 100) : 0
-    };
-  });
-  const categories = C.categoriesInOrder(level.puzzle).map(name => {
-    const list = (level.puzzle.words || []).filter(word => C.categoryName(word) === name);
-    const slots = players * list.reduce((n, word) => n + Math.max(1, Number(word.repeat) || 1), 0);
-    const found = list.reduce((n, word) => n + Math.max(0, Number(wordFound[word.id]) || 0), 0);
-    return { name, words: list.length, found, slots, rate: slots ? Math.round((found / slots) * 100) : 0 };
-  });
-  const first = stats.firstCompletedAt || null;
-  const survivalEnd = first ? new Date(first).getTime() : Date.now();
-  const start = level.publishedAt ? new Date(level.publishedAt).getTime() : Date.now();
-  return {
-    players,
-    completed,
-    completionRate: players ? Math.round((completed / players) * 100) : 0,
-    progressRate: players && required ? Math.round((totalFound / (players * required)) * 100) : 0,
-    totalFound,
-    avgSeconds: completed ? Math.round((Number(stats.totalElapsedMs) || 0) / completed / 1000) : 0,
-    firstCompletedAt: first,
-    lastCompletedAt: stats.lastCompletedAt || null,
-    survivalSeconds: Math.max(0, Math.round((survivalEnd - start) / 1000)),
-    required,
-    words,
-    categories
-  };
+  return C.communityStats(level, stats);
 }
 
 export function publicLevel(level, stats, viewer) {
@@ -160,6 +122,7 @@ export async function recordStart(level, userId) {
       updatedAt: created
     };
     await writeJson(key, progress);
+    if (userId === level.authorId) return progress;
     await withLock(statsKey(level.id), async () => {
       const stats = await loadStats(level.id);
       stats.players = (Number(stats.players) || 0) + 1;
@@ -188,7 +151,7 @@ export async function touchProgress(level, userId, elapsedMs) {
     await writeJson(key, current);
     return current;
   });
-  if (created) {
+  if (created && userId !== level.authorId) {
     await withLock(statsKey(level.id), async () => {
       const stats = await loadStats(level.id);
       stats.players = (Number(stats.players) || 0) + 1;
@@ -233,7 +196,7 @@ function validateWordPath(level, word, path) {
   return clean;
 }
 
-export async function verifyPath(level, userId, wordId, rawPath, elapsedMs) {
+export async function verifyPath(level, userId, wordId, rawPath, elapsedMs, displayName) {
   const word = (level.puzzle.words || []).find(item => item.id === wordId);
   if (!word) throw new HttpError(404, 'word_not_found', '这个单词不存在。');
   const path = validateWordPath(level, word, rawPath);
@@ -277,12 +240,10 @@ export async function verifyPath(level, userId, wordId, rawPath, elapsedMs) {
     progress = current;
   });
 
-  await withLock(statsKey(level.id), async () => {
+  if (userId !== level.authorId) await withLock(statsKey(level.id), async () => {
     const stats = await loadStats(level.id);
     if (wasNewPlayer) stats.players = (Number(stats.players) || 0) + 1;
-    stats.totalFound = (Number(stats.totalFound) || 0) + 1;
-    stats.wordFound = stats.wordFound && typeof stats.wordFound === 'object' ? stats.wordFound : {};
-    stats.wordFound[word.id] = (Number(stats.wordFound[word.id]) || 0) + 1;
+    C.recordFirstSolve(level, stats, word.id, {id: userId, displayName: displayName || userId});
     if (newCompletion) {
       stats.completed = (Number(stats.completed) || 0) + 1;
       stats.totalElapsedMs = (Number(stats.totalElapsedMs) || 0) + Math.max(0, Number(progress.elapsedMs) || 0);
@@ -307,8 +268,8 @@ export function validateUpload(puzzleInput, answerInput) {
   } catch (err) {
     throw new HttpError(400, 'invalid_puzzle', err.message || '题目格式不正确。');
   }
-  if (puzzle.width > 16 || puzzle.height > 16) {
-    throw new HttpError(400, 'invalid_puzzle', '社区关卡最大 16 × 16。');
+  if (puzzleInput.width > C.MAX_BOARD || puzzleInput.height > C.MAX_BOARD) {
+    throw new HttpError(400, 'invalid_puzzle', '社区关卡最大 99 × 99。');
   }
   if (!puzzle.words.length) throw new HttpError(400, 'no_words', '关卡还没有单词。');
   if (puzzle.words.length > MAX_WORDS) throw new HttpError(400, 'too_many_words', '单关最多 ' + MAX_WORDS + ' 个单词。');

@@ -393,7 +393,24 @@
     return formatDate(iso);
   }
 
+  function contributionChart(stats) {
+    const groups = stats.contributors || [];
+    if (!groups.length) return '<p class="muted small">尚无首解，等你找到第一题。</p>';
+    let count = 0;
+    const sectors = [];
+    const rows = groups.map((group, i) => {
+      const color = group.id === 'legacy' ? '#939a98' : `hsl(${(172 + i * 137.5) % 360}, 54%, 41%)`;
+      const start = count * 100 / stats.totalFound;
+      count += group.count;
+      sectors.push(`${color} ${start}% ${count * 100 / stats.totalFound}%`);
+      const pct = Math.round(group.count * 1000 / stats.totalFound) / 10;
+      return `<li><i style="background:${color}"></i><span>${escapeHtml(group.displayName)}</span><b>${group.count} 题 · ${pct}%</b></li>`;
+    });
+    return `<div class="solve-chart"><div aria-hidden="true" style="background:conic-gradient(${sectors.join(',')})"></div><ul aria-label="已完成小题的首解占比">${rows.join('')}</ul></div>`;
+  }
+
   root.WGUI = {
+    contributionChart,
     icon, escapeHtml, qs, qsa, toast, openModal, confirm: confirmDialog,
     pickTextFile, download, copyText, shake, debounce, formatDate, relTime,
     getParam, cellName, pathLabel, prefersReducedMotion, setBusy, scrollToEl
