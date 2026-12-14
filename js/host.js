@@ -12,13 +12,15 @@
     if (inflight) return inflight;
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), 6000) : null;
-    inflight = fetch('api/health', {
+    const options = {
       method: 'GET',
       headers: { 'Accept': 'application/json' },
       cache: 'no-store',
       credentials: 'same-origin',
       signal: controller ? controller.signal : undefined
-    })
+    };
+    // 与 API 客户端使用同一个根路径。健康检查单独失效时仍允许访客注册。
+    inflight = fetch('/api/health', options)
       .then(async response => {
         let data = null;
         try {
@@ -38,8 +40,21 @@
         state.ok = false;
         state.reason = '连接不到社区接口';
       })
-      .then(() => {
+      .then(async () => {
         if (timer) clearTimeout(timer);
+        if (!state.ok && !location.hostname.endsWith('.github.io')) {
+          const fallback = typeof AbortController === 'function' ? new AbortController() : null;
+          const deadline = fallback ? setTimeout(() => fallback.abort(), 5000) : null;
+          try {
+            const res = await fetch('/api/auth/me', { ...options, signal: fallback?.signal });
+            const data = await res.json();
+            if (res.ok && data?.ok === true && Object.hasOwn(data, 'user')) {
+              state.ok = true;
+              state.reason = '';
+            }
+          } catch (_) { /* 保留原错误供页面重试 */ }
+          finally { if (deadline) clearTimeout(deadline); }
+        }
         state.checked = true;
         return snapshot();
       });

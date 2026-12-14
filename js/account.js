@@ -12,32 +12,58 @@
 
   async function boot() {
     nextUrl = safeNext(UI.getParam('next'));
+    const site = window.WGCOMMUNITY?.accountSite;
+    if (site) {
+      const target = new URL('/account.html', site);
+      if (target.protocol === 'https:' && target.origin !== location.origin) {
+        target.searchParams.set('next', nextUrl);
+        if (UI.getParam('tab') === 'register') target.searchParams.set('tab', 'register');
+        location.replace(target.href);
+        return;
+      }
+    }
     const host = await WGHost.probe();
     if (host.static) { renderStatic(host); return; }
     me = await API.me(true);
     bind();
     if (me) renderSignedIn();
-    else { first = !!host.firstRegistration; renderForms(first ? 'register' : 'login'); }
+    else {
+      first = !!host.firstRegistration;
+      renderForms(first || UI.getParam('tab') === 'register' ? 'register' : 'login');
+    }
   }
 
   function renderStatic(host) {
-    WGHost.banner();
-    const foot = document.querySelector('.foot-note');
-    if (foot) foot.classList.add('hide');
+    document.querySelector('.foot-note')?.classList.add('hide');
     document.getElementById('authTabs').classList.add('hidden');
-    document.getElementById('loginForm').classList.add('hidden');
-    document.getElementById('registerForm').classList.add('hidden');
-    document.getElementById('signedIn').classList.add('hidden');
-    document.getElementById('signedInActions').classList.add('hidden');
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
     document.getElementById('accountTitle').textContent = '社区登录 / 注册';
-    document.getElementById('accountSub').textContent = '当前站点未连接账号服务，社区暂未开放。';
+    document.getElementById('accountSub').textContent = local
+      ? '账号服务暂时没有响应，请确认服务正在运行后重试。'
+      : '此站点只提供本地游戏。若这台设备正在运行字格账号服务，可从下方进入。其他玩家请使用开发者提供的社区网址。';
     const status = document.getElementById('accountStatus');
     status.className = 'account-status';
-    status.innerHTML = '本机关卡库、编辑器和本地试玩仍可使用。' +
-      (host && host.reason ? '（' + UI.escapeHtml(host.reason) + '）' : '') +
-      '<div class="btn-row" style="margin-top:12px"><a class="btn btn-primary" href="index.html">进入本机关卡库</a>' +
-      '<a class="btn btn-ghost" href="editor.html">出题</a></div>';
-    status.classList.remove('hidden');
+    const actions = document.createElement('div');
+    actions.className = 'btn-row';
+    if (!local) {
+      for (const [tab, text] of [['register', '在本机注册'], ['login', '在本机登录']]) {
+        const link = document.createElement('a');
+        const target = new URL('http://127.0.0.1:8787/account.html');
+        target.searchParams.set('tab', tab);
+        target.searchParams.set('next', nextUrl);
+        link.href = target.href;
+        link.referrerPolicy = 'no-referrer';
+        link.className = tab === 'register' ? 'btn btn-primary' : 'btn btn-soft';
+        link.textContent = text;
+        actions.append(link);
+      }
+    }
+    const retry = document.createElement('button');
+    retry.className = 'btn btn-ghost';
+    retry.textContent = '重新连接';
+    retry.onclick = () => location.reload();
+    actions.append(retry);
+    status.replaceChildren(actions);
   }
 
   function safeNext(value) {
@@ -45,8 +71,9 @@
     try {
       const url = new URL(value, location.href);
       if (url.origin !== location.origin) return 'community.html';
-      if (!/\.html?$/.test(url.pathname)) return 'community.html';
-      return url.pathname.replace(/^\//, '') + url.search + url.hash;
+      const page = url.pathname.split('/').pop();
+      if (!/^(community|upload|admin|player|play|index|editor)\.html$/.test(page)) return 'community.html';
+      return page + url.search + url.hash;
     } catch (_) {
       return 'community.html';
     }
