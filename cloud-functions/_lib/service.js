@@ -17,7 +17,7 @@ export function emptyStats() {
     completed: 0,
     totalFound: 0,
     totalElapsedMs: 0,
-    wordFound: {},
+    solves: {},
     firstCompletedAt: null,
     lastCompletedAt: null,
     updatedAt: nowIso()
@@ -31,8 +31,47 @@ export async function loadLevel(id, opts = {}) {
   return level;
 }
 
-export async function loadStats(id) {
-  return (await readJson(statsKey(id))) || emptyStats();
+// 旧版只记首解人，路径保存在各账号的个人进度里。迁移时保留原始记录。
+async function upgradeStats(level, stats) {
+  const keys = await listKeys('progress/' + level.id + '/');
+  const records = (await Promise.all(keys.map(key => readJson(key))))
+    .filter(p => p && p.userId !== level.authorId);
+  let answers;
+  const solves = {};
+  for (const word of level.puzzle.words) {
+    const [old] = C.solveEntries(level, stats, word);
+    if (!old) continue;
+    const paths = new Map();
+    const add = path => { if (path) paths.set(C.pathKey(path), path); };
+    add(old.path);
+    add(records.find(p => p.userId === old.id)?.found?.[word.id]?.[0]);
+    for (const record of records) {
+      for (const path of record.found?.[word.id] || []) add(path);
+    }
+    // 匿名导入数据可能只剩计数。只取这道已解小题的一条示例，不公开其余标答。
+    const example = !paths.size;
+    if (example) {
+      answers ??= await readJson(answerKey(level.id));
+      add(answers?.solutions?.[word.id]?.[0]);
+    }
+    const list = [...paths.values()].slice(0, word.repeat || 1);
+    solves[word.id] = [{...old, path: list[0] || null, example}];
+    for (const path of list.slice(1)) {
+      const owners = records.filter(p => p.found?.[word.id]?.some(line => C.pathKey(line) === C.pathKey(path)));
+      const user = owners.length === 1 ? await userById(owners[0].userId) : null;
+      solves[word.id].push({id: user?.id || 'legacy', displayName: user?.displayName || user?.username || '历史匿名', path});
+    }
+  }
+  stats.solves = solves;
+  return writeJson(statsKey(level.id), stats);
+}
+
+export async function loadStats(id, locked = false) {
+  const stats = (await readJson(statsKey(id))) || emptyStats();
+  if (stats.solves) return stats;
+  if (!locked) return withLock(statsKey(id), () => loadStats(id, true));
+  const level = await loadLevel(id);
+  return level ? upgradeStats(level, stats) : stats;
 }
 
 export function requiredCount(puzzle) {
@@ -85,8 +124,8 @@ export function publicLevel(level, stats, viewer) {
     height: level.puzzle.height,
     wrap: C.puzzleHasWrap(level.puzzle),
     categories: prefixCategories(level.puzzle),
-    wordCount: level.wordCount,
-    requiredCount: level.requiredCount,
+    wordCount: requiredCount(level.puzzle),
+    requiredCount: requiredCount(level.puzzle),
     status: level.status,
     createdAt: level.createdAt,
     publishedAt: level.publishedAt,
@@ -104,8 +143,8 @@ function prefixCategories(puzzle) {
     const list = (puzzle.words || []).filter(word => C.categoryName(word) === name);
     return {
       name,
-      words: list.length,
-      required: list.reduce((n, word) => n + Math.max(1, Number(word.repeat) || 1), 0)
+      words: C.totalRequired({words: list}),
+      required: C.totalRequired({words: list})
     };
   });
 }
@@ -141,7 +180,7 @@ export async function recordStart(level, userId) {
     await writeJson(key, progress);
     if (userId === level.authorId) return progress;
     await withLock(statsKey(level.id), async () => {
-      const stats = await loadStats(level.id);
+      const stats = await loadStats(level.id, true);
       stats.players = (Number(stats.players) || 0) + 1;
       stats.updatedAt = created;
       await writeJson(statsKey(level.id), stats);
@@ -170,7 +209,7 @@ export async function touchProgress(level, userId, elapsedMs) {
   });
   if (created && userId !== level.authorId) {
     await withLock(statsKey(level.id), async () => {
-      const stats = await loadStats(level.id);
+      const stats = await loadStats(level.id, true);
       stats.players = (Number(stats.players) || 0) + 1;
       stats.updatedAt = nowIso();
       await writeJson(statsKey(level.id), stats);
@@ -219,63 +258,36 @@ export async function verifyPath(level, userId, wordId, rawPath, elapsedMs, disp
   const path = validateWordPath(level, word, rawPath);
   const pathKey = C.pathKey(path);
   const key = progressKey(level.id, userId);
-  let wasNewPlayer = false;
-  let newCompletion = false;
-  let progress;
-  await withLock(key, async () => {
-    let current = await readJson(key);
-    if (!current) {
-      wasNewPlayer = true;
-      const at = nowIso();
-      current = {
-        userId, levelId: level.id, found: {}, elapsedMs: 0,
-        completed: false, startedAt: at, completedAt: null, updatedAt: at
-      };
-    }
-    current.found = current.found && typeof current.found === 'object' ? current.found : {};
-    const list = Array.isArray(current.found[word.id]) ? current.found[word.id] : [];
-    if (list.some(item => C.pathKey(item) === pathKey)) {
+  const author = userId === level.authorId;
+  // 与 recordStart 保持相同锁顺序。同一小题只能由一个非作者占用。
+  return withLock(key, () => withLock(statsKey(level.id), async () => {
+    const stats = await loadStats(level.id, true);
+    const existing = await readJson(key);
+    const at = nowIso();
+    const current = existing || {userId, levelId: level.id, found: {}, startedAt: at, completedAt: null};
+    const personal = Array.isArray(current.found[wordId]) ? current.found[wordId] : [];
+    const shared = C.solveEntries(level, stats, word);
+    if (personal.some(line => C.pathKey(line) === pathKey) || shared.some(s => s.path && C.pathKey(s.path) === pathKey)) {
       throw new HttpError(409, 'duplicate_path', '这条线已经找到过了，换一条吧。');
     }
-    if (list.length >= word.repeat) {
+    if (personal.length >= word.repeat || shared.length >= word.repeat) {
       throw new HttpError(409, 'word_complete', '这个单词已经找齐了。');
     }
-    list.push(path);
-    current.found[word.id] = list;
+    current.found[wordId] = [...personal, path];
     current.elapsedMs = Math.max(Number(current.elapsedMs) || 0, Math.min(86400000, Math.max(0, Number(elapsedMs) || 0)));
-    const allDone = (level.puzzle.words || []).every(item => {
-      const found = Array.isArray(current.found[item.id]) ? current.found[item.id].length : 0;
-      return found >= Math.max(1, Number(item.repeat) || 1);
-    });
-    if (allDone && !current.completed) {
-      current.completed = true;
-      current.completedAt = nowIso();
-      newCompletion = true;
+    current.updatedAt = at;
+    if (!author) {
+      if (!existing) stats.players = (Number(stats.players) || 0) + 1;
+      C.recordFirstSolve(level, stats, wordId, {id: userId, displayName}, path);
+      stats.updatedAt = at;
+      await writeJson(statsKey(level.id), stats);
     }
-    current.updatedAt = nowIso();
+    const summary = publicStats(level, stats);
+    current.completed = author ? level.puzzle.words.every(w => (current.found[w.id]?.length || 0) >= w.repeat) : !!summary.completed;
+    if (current.completed) current.completedAt = at;
     await writeJson(key, current);
-    progress = current;
-  });
-
-  if (userId !== level.authorId) await withLock(statsKey(level.id), async () => {
-    const stats = await loadStats(level.id);
-    if (wasNewPlayer) stats.players = (Number(stats.players) || 0) + 1;
-    C.recordFirstSolve(level, stats, word.id, {id: userId, displayName: displayName || userId});
-    if (newCompletion) {
-      stats.completed = (Number(stats.completed) || 0) + 1;
-      stats.totalElapsedMs = (Number(stats.totalElapsedMs) || 0) + Math.max(0, Number(progress.elapsedMs) || 0);
-      if (!stats.firstCompletedAt) stats.firstCompletedAt = progress.completedAt;
-      stats.lastCompletedAt = progress.completedAt;
-      const userStats = (await readJson(userStatsKey(userId))) || { completedLevels: 0, totalFound: 0, lastCompletedAt: null };
-      userStats.completedLevels = (Number(userStats.completedLevels) || 0) + 1;
-      userStats.lastCompletedAt = progress.completedAt;
-      await writeJson(userStatsKey(userId), userStats);
-    }
-    stats.updatedAt = nowIso();
-    await writeJson(statsKey(level.id), stats);
-  });
-
-  return { progress: publicProgress(progress), stats: publicStats(level, await loadStats(level.id)) };
+    return {progress: publicProgress(current), stats: summary};
+  }));
 }
 
 export function validateUpload(puzzleInput, answerInput) {
@@ -463,14 +475,12 @@ export async function listAudit(limit = 80) {
 
 export async function playerProfile(user) {
   const keys = await listKeys('levels/');
-  const levels = (await Promise.all(keys.map(key => readJson(key).catch(() => null))))
-    .filter(level => level && level.authorId === user.id && level.status === 'published');
-  const stats = (await readJson(userStatsKey(user.id))) || { completedLevels: 0, lastCompletedAt: null };
+  const published = (await Promise.all(keys.map(key => readJson(key)))).filter(level => level?.status === 'published');
+  const results = await Promise.all(published.map(async level => publicStats(level, await loadStats(level.id))));
+  const completed = results.filter(s => s.completed && s.contributors.some(c => c.id === user.id));
   return {
-    user: publicUser(user),
-    publishedLevels: levels.length,
-    completedLevels: Number(stats.completedLevels) || 0,
-    lastCompletedAt: stats.lastCompletedAt || null
+    user: publicUser(user), publishedLevels: published.filter(level => level.authorId === user.id).length, completedLevels: completed.length,
+    lastCompletedAt: completed.map(s => s.firstCompletedAt).filter(Boolean).sort().pop() || null
   };
 }
 
@@ -491,7 +501,7 @@ export async function communityOverview() {
     const s = publicStats(level, stats[i]);
     starts += s.players;
     completions += s.completed;
-    words += level.wordCount;
+    words += s.required;
     progressSum += s.progressRate;
   });
   return {

@@ -25,6 +25,10 @@
     const host = await WGHost.probe();
     if (host.static) { renderStatic(host); return; }
     me = await API.me(true);
+    if (me?.status === 'active' && UI.getParam('tab') !== 'profile') {
+      location.replace(nextUrl);
+      return;
+    }
     bind();
     if (me) renderSignedIn();
     else {
@@ -46,12 +50,26 @@
     const actions = document.createElement('div');
     actions.className = 'btn-row';
     if (!local) {
+      try {
+        if (!window.WGCOMMUNITY?.accountSite && localStorage.getItem('wg.useLocalCommunity') === '1') {
+          const target = new URL('http://127.0.0.1:8787/' + nextUrl);
+          if (UI.getParam('tab') === 'register') {
+            target.pathname = '/account.html';
+            target.search = new URLSearchParams({tab: 'register', next: nextUrl});
+          }
+          location.replace(target.href);
+          return;
+        }
+      } catch (_) { /* 禁用存储时保留手动入口 */ }
       for (const [tab, text] of [['register', '在本机注册'], ['login', '在本机登录']]) {
         const link = document.createElement('a');
         const target = new URL('http://127.0.0.1:8787/account.html');
         target.searchParams.set('tab', tab);
         target.searchParams.set('next', nextUrl);
         link.href = target.href;
+        link.addEventListener('click', () => {
+          try { localStorage.setItem('wg.useLocalCommunity', '1'); } catch (_) { /* optional */ }
+        });
         link.referrerPolicy = 'no-referrer';
         link.className = tab === 'register' ? 'btn btn-primary' : 'btn btn-soft';
         link.textContent = text;
@@ -94,6 +112,7 @@
   }
 
   function renderForms(tab) {
+    document.getElementById('authTabs').classList.remove('hidden');
     const login = tab !== 'register';
     document.getElementById('loginTab').classList.toggle('active', login);
     document.getElementById('registerTab').classList.toggle('active', !login);
@@ -141,7 +160,7 @@
       me = data.user;
       setStatus('登录成功，正在进入…', 'success');
       UI.toast('欢迎回来，' + (me.displayName || me.username) + '。', 'success');
-      setTimeout(() => { location.href = nextUrl; }, 380);
+      setTimeout(() => { location.replace(nextUrl); }, 380);
     } catch (err) {
       setStatus(err.message || '登录失败。', 'error');
       UI.setBusy(form.querySelector('button[type="submit"]'), false);

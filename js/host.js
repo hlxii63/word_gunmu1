@@ -96,6 +96,15 @@
   }
 
   async function member() {
+    // 静态站只记住用户选择的入口。登录状态仍由账号站的同源会话决定。
+    if (location.hostname.endsWith('.github.io') && !root.WGCOMMUNITY?.accountSite) {
+      try {
+        if (localStorage.getItem('wg.useLocalCommunity') === '1') {
+          location.replace('http://127.0.0.1:8787/' + location.pathname.split('/').pop() + location.search);
+          return null;
+        }
+      } catch (_) { /* 使用登录页的手动入口 */ }
+    }
     const host = await probe();
     const user = host.ok && await root.WGAPI.me(true);
     if (!user || user.status !== 'active') { login(); return null; }

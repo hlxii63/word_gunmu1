@@ -168,6 +168,55 @@ async function main() {
   res = await api('GET', 'levels/' + levelId);
   assert.equal(res.status, 404);
 
+  // 两位非作者接力。同一条线同时提交也只能占一个小题。
+  cookie = adminCookie;
+  const lines = [0, 1, 2].map(y => [[0,y],[1,y],[2,y]]);
+  const sample = {id:'shared',width:3,height:3,letters:'CATCATCAT'.split(''),condition:{expr:'n',set:'{1}'},
+    words:[{id:'cat',text:'CAT',repeat:2,category:'动物'}]};
+  res = await api('POST','levels',{title:'接力',puzzle:sample,answer:{puzzleId:'shared',solutions:{cat:lines.slice(0,2)}}});
+  assert.equal(res.status,201);
+  const id = res.json.levelId;
+  const {verifyPath, loadStats, publicStats} = await import('../cloud-functions/_lib/service.js');
+  const level = db.get('levels/'+id+'.json');
+  const submit = (user, line) => verifyPath(level,user,'cat',line,1000,user);
+  const racePaths = await Promise.allSettled([submit('alice',lines[2]), submit('bob',lines[2])]);
+  assert.equal(racePaths.filter(r => r.status === 'fulfilled').length,1);
+  assert.equal(racePaths.find(r => r.status === 'rejected').reason.code,'duplicate_path');
+  cookie = testerCookie;
+  res = await api('POST','levels/'+id+'/start',{});
+  assert.equal(res.status,200);
+  let stats = res.json.stats;
+  assert.deepEqual(stats.words.map(w => w.text), ['CAT-1','CAT-2']);
+  assert.equal(stats.progressRate,50);
+  assert.equal(stats.categories[0].rate,50);
+  assert.equal(stats.firstCompletedAt,null);
+  assert.deepEqual(stats.words[0].path, lines[2]);
+  assert.equal(stats.words[1].path,null);
+  assert.equal(stats.words[0].order,1);
+  assert.equal(stats.words[1].order,null);
+  assert.ok(stats.words[0].survivalSeconds >= 0);
+  res = await api('POST','levels/'+id+'/verify',{wordId:'cat',path:lines[0]});
+  stats = res.json.stats;
+  assert.equal(stats.words[1].order,2);
+  assert.equal(stats.progressRate,100);
+  assert.equal(stats.completed,1);
+  assert.deepEqual(stats.contributors.map(c=>c.count),[1,1]);
+  assert.equal(stats.firstCompletedAt,stats.words[1].solver.at);
+  assert.equal((await api('GET','community')).json.overview.completions,1);
+  await assert.rejects(submit('third',lines[1]),e=>e.code==='word_complete');
+  // 旧首解恢复个人实际路径，缺失时间不使用最近更新时间猜测。
+  db.setJSON('stats/'+id+'.json',{players:2,firstSolves:{cat:{id:pending.id,displayName:'tester',at:level.createdAt}}});
+  stats = publicStats(level,await loadStats(id));
+  assert.deepEqual(stats.words.map(w=>w.path),[lines[0],lines[2]]);
+  assert.equal(stats.words[1].survivalSeconds,null);
+  assert.equal(stats.words[1].order,null);
+  db.setJSON('stats/'+id+'.json',{wordFound:{cat:1}});
+  for (const row of db.list({prefix:'progress/'+id+'/'}).blobs) db.delete(row.key);
+  stats = publicStats(level,await loadStats(id));
+  assert.equal(stats.words[0].example,true);
+  assert.deepEqual(stats.words[0].path,lines[0]);
+  assert.equal(stats.words[1].path,null);
+  db.close();
   console.log('community API tests passed');
 }
 

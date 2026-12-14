@@ -29,7 +29,7 @@
     document.getElementById('playerMeta').textContent = '@' + user.username + (user.bio ? ' · ' + user.bio : '');
     document.getElementById('playerStats').innerHTML =
       '<div class="player-stat"><strong>' + data.publishedLevels + '</strong><span>发布关卡</span></div>' +
-      '<div class="player-stat"><strong>' + data.completedLevels + '</strong><span>通关关卡</span></div>' +
+      '<div class="player-stat"><strong>' + data.completedLevels + '</strong><span>参与通关</span></div>' +
       '<div class="player-stat"><strong>' + UI.formatDate(user.createdAt) + '</strong><span>加入时间</span></div>';
     document.title = name + ' · 玩家主页 · 字格';
   }
@@ -50,12 +50,12 @@
       return '<article class="community-card">' +
         '<div class="community-card-top">' +
           '<div style="min-width:0"><div class="community-card-title">' + UI.escapeHtml(level.title) + '</div>' +
-            '<div class="community-card-author">' + level.wordCount + ' 词 · 难度 ' + level.difficulty + ' · ' + UI.formatDate(level.publishedAt) + '</div></div>' +
+            '<div class="community-card-author">' + level.requiredCount + ' 题 · 难度 ' + level.difficulty + ' · ' + UI.formatDate(level.publishedAt) + '</div></div>' +
         '</div>' +
         '<div class="community-progress">' +
           '<div class="community-progress-head"><span>全站完成度</span><strong>' + rate + '%</strong></div>' +
           '<div class="community-bar"><i style="width:' + rate + '%"></i></div>' +
-          '<div class="community-progress-sub"><span>' + (stats.players ? stats.players + ' 人挑战 · ' + stats.completed + ' 人通关' : '还没有人挑战') + '</span></div>' +
+          '<div class="community-progress-sub"><span>' + (stats.players ? stats.players + ' 人参与 · 已解 ' + stats.totalFound + ' 题' : '还没有人挑战') + '</span></div>' +
         '</div>' +
         '<div class="community-card-foot"><span class="muted small">' + (level.wrap ? '有单词可穿越边界' : '不穿越边界') + '</span>' +
           '<a class="btn btn-soft btn-sm" href="play.html?community=' + encodeURIComponent(level.id) + '">' + UI.icon('play', 14) + '试玩</a></div>' +

@@ -350,7 +350,7 @@
   }
 
   // 在获得最新 sha 后判断首解。冲突重试时保留已经提交的首解者。
-  async function updateStats(id, player, wordId, completion) {
+  async function updateStats(id, player, wordId, completion, path) {
     const started = readStarted(id);
     const result = await mutate(db => {
       const level = db.levels[id];
@@ -358,7 +358,7 @@
       const stats = level.stats || (level.stats = emptyStats());
       if (!isAuthor(level, player)) {
         if (!started) stats.players = (stats.players || 0) + 1;
-        if (wordId) C.recordFirstSolve(level, stats, wordId, player);
+        if (wordId) C.recordFirstSolve(level, stats, wordId, player, path);
         if (completion) {
           stats.completed = (stats.completed || 0) + 1;
           stats.totalElapsedMs = (stats.totalElapsedMs || 0) + completion.elapsedMs;
@@ -619,7 +619,7 @@
     }
     current.updatedAt = C.nowIso();
     const stats = isAuthor(level, player) ? publicStats(level, level.stats)
-      : await updateStats(id, player, word.id, finished ? current : null);
+      : await updateStats(id, player, word.id, finished ? current : null, path);
     writeLocalProgress(current);
     return {progress: publicProgress(current), stats};
   }

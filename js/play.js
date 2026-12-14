@@ -32,6 +32,8 @@
     answers: null,
     answerVisible: false,
     answerWordId: null,
+    preview: null,
+    personal: {},
     verifying: false
   };
 
@@ -88,21 +90,24 @@
     cacheEls();
     bindEvents();
 
-    if (data.myProgress) restoreCommunityProgress(data.myProgress);
-    if (me && me.status === 'active') {
-      try {
-        const started = await API.startLevel(id);
-        state.stats = started.stats;
-        if (!data.myProgress && started.progress) restoreCommunityProgress(started.progress);
-      } catch (err) {
-        if (err.code !== 'approval_pending' && err.code !== 'account_restricted') {
-          UI.toast(err.message || '社区进度同步失败，本局仍可继续。', 'warn', 4200);
-        }
-      }
+    document.body.classList.add('community-game');
+    document.getElementById('backCommunity').hidden = false;
+    els.restartBtn.hidden = true;
+    let progress = data.myProgress;
+    try {
+      const started = await API.startLevel(id);
+      state.stats = started.stats;
+      progress = started.progress;
+    } catch (err) {
+      UI.toast(err.message || '进度同步失败。', 'warn', 4200);
     }
-    if (!state.selectedWordId) state.selectedWordId = firstIncompleteWord() ? firstIncompleteWord().id : null;
+    state.baseElapsed = progress?.elapsedMs || 0;
+    applyShared(state.stats, progress);
     renderAll();
     renderCommunityPanel();
+    setInterval(refreshShared, 15000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshShared(); });
+    document.getElementById('closeShared').onclick = () => previewAnswer(null);
     if (state.community.canViewAnswers) {
       els.authorAnswersBtn.hidden = false;
       if (UI.getParam('answers') === '1') loadAnswers();
@@ -110,9 +115,6 @@
     requestAnimationFrame(fitBoard);
     document.title = state.community.title + ' · 社区试玩 · 字格 Word Gunmu';
 
-    if (state.restored && !allComplete()) {
-      setTimeout(() => UI.toast('已恢复你在社区的进度。', 'success', 2400), 500);
-    }
   }
 
   function cacheEls() {
@@ -196,12 +198,21 @@
         return;
       }
       const card = event.target.closest('.word-card');
-      if (!card) return;
+      if (!card || state.verifying) return;
       const word = state.puzzle.words.find(w => w.id === card.dataset.word);
       if (!word) return;
       if (state.answerVisible && state.answers) {
         showAnswerForWord(word);
         return;
+      }
+      if (state.community) {
+        const q = state.byWord.get(word.id)[Number(card.dataset.index)];
+        const path = foundPaths(word.id)[q.index];
+        if (path) return previewAnswer({...q, path});
+        if (state.preview) {
+          previewAnswer(null);
+          if (word.id === state.selectedWordId) return;
+        }
       }
       if (isWordComplete(word)) {
         UI.toast('「' + word.text + '」已经完成了。' + (state.community && state.community.canViewAnswers ? '点顶部的「标答」可以对照答案。' : ''), 'info', 2400);
@@ -421,43 +432,63 @@
     }
   }
 
-  function restoreCommunityProgress(saved) {
-    if (!saved) return;
-    const found = {};
-    let count = 0;
-    state.puzzle.words.forEach(word => {
-      const list = saved.found && Array.isArray(saved.found[word.id]) ? saved.found[word.id] : [];
-      const seen = new Set();
-      const valid = [];
-      list.slice(0, word.repeat).forEach(path => {
-        if (!Array.isArray(path)) return;
-        const check = C.validatePath({
-          letters: state.puzzle.letters, W: state.puzzle.width, H: state.puzzle.height,
-          condition: C.wordCondition(state.puzzle, word), wrap: C.wordWrap(state.puzzle, word),
-          word: word.text, path
-        });
-        if (!check.ok) return;
-        const key = C.pathKey(path);
-        if (seen.has(key)) return;
-        seen.add(key);
-        valid.push(path);
-      });
-      if (valid.length) {
-        found[word.id] = valid;
-        count += valid.length;
-      }
-    });
-    state.found = found;
-    state.baseElapsed = Math.max(0, Number(saved.elapsedMs) || 0);
-    state.restored = count > 0 || state.baseElapsed > 0 || !!saved.completed;
-    state.selectedWordId = firstIncompleteWord() ? firstIncompleteWord().id : null;
-    if (allComplete()) {
-      state.finished = true;
-      state.completedShown = true;
-      stopTimer();
-    } else if (state.restored) {
-      startTimer();
+  function applyShared(stats, progress) {
+    state.stats = stats;
+    if (progress) state.personal = progress.found || {};
+    state.byWord = new Map();
+    const found = Object.create(null);
+    for (const q of stats.words) {
+      if (!state.byWord.has(q.wordId)) state.byWord.set(q.wordId, []);
+      state.byWord.get(q.wordId).push(q);
+      if (q.solver) (found[q.wordId] ||= []).push(q.path || []);
     }
+    if (state.community.isOwner) {
+      for (const word of state.puzzle.words) {
+        const paths = found[word.id] ||= [];
+        for (const line of state.personal[word.id] || []) {
+          if (paths.length < word.repeat && !paths.some(p => C.pathsEqual(p, line))) paths.push(line);
+        }
+      }
+    }
+    state.found = found;
+    const selected = wordById(state.selectedWordId);
+    if (!selected || isWordComplete(selected)) {
+      state.selectedWordId = firstIncompleteWord()?.id || null;
+      state.draft = [];
+    }
+    state.finished = allComplete();
+    if (state.finished) stopTimer();
+  }
+
+  let refreshing = false;
+  async function refreshShared() {
+    if (document.hidden || state.verifying || refreshing) return;
+    refreshing = true;
+    const before = state.stats;
+    try {
+      const {stats} = await API.getStats(state.community.id);
+      if (state.verifying || state.stats !== before) return;
+      if (stats.totalFound !== before.totalFound) {
+        applyShared(stats);
+        renderAll();
+      } else state.stats = stats;
+      renderCommunityPanel();
+    } catch (_) { /* 网络恢复后继续同步 */ }
+    finally { refreshing = false; }
+  }
+
+  function previewAnswer(q) {
+    state.preview = q;
+    const panel = document.getElementById('sharedAnswer');
+    panel.hidden = !q;
+    if (q) {
+      document.getElementById('sharedName').textContent = q.text + ' · ' + (q.solver?.displayName || '作者试玩') + (q.example ? ' · 历史示例' : '');
+      document.getElementById('sharedPath').textContent = UI.pathLabel(q.path) || '历史连线未保存';
+      UI.scrollToEl(els.boardCard, 108);
+    }
+    renderBoard();
+    renderWords();
+    renderTarget();
   }
 
   /* ------------------------------------------------------------------ *
@@ -511,6 +542,13 @@
     const anyWrap = wrapCount > 0;
     const wrapChip = wrapCount === p.words.length ? '可穿越边界' : '部分单词可穿越';
     els.title.innerHTML = UI.escapeHtml(p.name);
+    if (state.community) {
+      const author = state.community.author;
+      els.meta.innerHTML = (author.id ? '<a href="player.html?id=' + encodeURIComponent(author.id) + '">作者 ' + UI.escapeHtml(author.displayName) + '</a>' : '作者待绑定') +
+        '<span>难度 ' + p.difficulty + '</span><span>' + p.width + ' × ' + p.height + '</span>' +
+        (state.community.isOwner ? '<span>作者试玩不计首解</span>' : '');
+      return;
+    }
     const categories = C.categoriesInOrder(p);
     els.meta.innerHTML =
       '<span class="chip accent">难度 ' + (Number.isInteger(p.difficulty) ? p.difficulty : Number(p.difficulty).toFixed(1)) + '</span>' +
@@ -530,6 +568,13 @@
   }
 
   function updateProgressChips() {
+    if (state.community) {
+      const {totalFound, required} = state.stats;
+      els.progressChip.textContent = '已解 ' + totalFound + ' / ' + required;
+      els.wordsProgressChip.hidden = true;
+      els.wordsSub.textContent = totalFound ? '点已解小题查看连线，点未解小题继续挑战。' : '选择小题后，在棋盘上依次点击字母。';
+      return;
+    }
     const done = completeWordCount();
     const total = state.puzzle.words.length;
     els.progressChip.textContent = done + ' / ' + total + ' 词';
@@ -562,7 +607,11 @@
         path.forEach(([x, y]) => foundCells.add(x + ',' + y));
       });
     });
-    const draftSet = new Set(state.draft.map(([x, y]) => x + ',' + y));
+    if (state.preview) {
+      foundCells.clear();
+      state.preview.path.forEach(([x,y]) => foundCells.add(x + ',' + y));
+    }
+    const draftSet = new Set((state.preview ? [] : state.draft).map(([x, y]) => x + ',' + y));
     const demoSet = new Set(state.demo ? state.demo.path.map(([x, y]) => x + ',' + y) : []);
     const lastCells = new Set();
     if (state.lastFoundKey) {
@@ -618,6 +667,10 @@
 
   function buildSvg() {
     const p = state.puzzle;
+    if (state.preview) {
+      const d = pathD(state.preview.path, C.wordWrap(p, state.preview.wordId));
+      return d ? '<path class="line line-found preview-line" d="' + d + '"></path>' : '';
+    }
     const parts = [];
     Object.keys(state.found).forEach(wordId => {
       const word = wordById(wordId);
@@ -676,6 +729,20 @@
     return parts.join('');
   }
 
+  function questionCards(word) {
+    const paths = foundPaths(word.id);
+    const condition = UI.escapeHtml(C.describeCondition(C.wordCondition(state.puzzle, word)));
+    return state.byWord.get(word.id).map(q => {
+      const done = !!paths[q.index];
+      const selected = state.preview ? state.preview.id === q.id : word.id === state.selectedWordId && q.index === paths.length;
+      const status = q.solver ? '首解 · ' + UI.escapeHtml(q.solver.displayName) : done ? '作者试玩' : q.index > paths.length ? '待解 · 按顺序编号' : '待破解';
+      return `<button class="word-card selectable${done ? ' complete' : ''}${selected ? ' selected' : ''}" type="button" data-word="${UI.escapeHtml(word.id)}" data-index="${q.index}">
+        <span class="question-top"><strong>${UI.escapeHtml(q.text)}</strong><span>${done ? '查看答案' : selected ? '当前目标' : ''}</span></span>
+        <span class="question-info">${condition}${C.wordWrap(state.puzzle, word) ? ' · 穿越' : ''}</span>
+        <span class="question-info">${status}</span></button>`;
+    }).join('');
+  }
+
   function renderWords() {
     const p = state.puzzle;
     const selected = state.selectedWordId;
@@ -688,6 +755,7 @@
       }, 0);
       const pct = totalRequired ? Math.round((doneRequired / totalRequired) * 100) : 0;
       const cards = group.words.map(word => {
+        if (state.community) return questionCards(word);
         const paths = foundPaths(word.id);
         const done = paths.length >= word.repeat;
         const count = Math.min(paths.length, word.repeat);
@@ -700,10 +768,6 @@
         if (word.id === state.answerWordId) classes.push('answer-focus');
         const dots = word.repeat <= 8
           ? '<span class="progress-dots">' + Array.from({ length: word.repeat }, (_, i) => '<i class="' + (i < paths.length ? 'on' : '') + '"></i>').join('') + '</span>'
-          : '';
-        const globalWord = communityWordStat(word.id);
-        const globalChip = globalWord
-          ? '<span class="chip ghost">' + (globalWord.solver ? '首解 · ' + UI.escapeHtml(globalWord.solver.displayName) : '暂无首解') + '</span>'
           : '';
         const answerCount = state.answerVisible && state.answers && state.answers.solutions &&
           Array.isArray(state.answers.solutions[word.id])
@@ -718,7 +782,6 @@
                 '<span class="chip ghost cond-chip" title="此单词的距离条件">' + UI.escapeHtml(C.describeCondition(C.wordCondition(p, word))) + '</span>' +
                 (C.wordWrap(p, word) ? '<span class="chip gold" title="这个单词可以穿越边界">穿越</span>' : '') +
                 (word.repeat > 1 ? '<span class="chip gold">需找 ' + word.repeat + ' 次</span>' : '') +
-                globalChip +
                 answerChip +
                 (done ? '<span class="chip green">' + UI.icon('check', 11) + '完成</span>' : '') +
               '</div>' +
@@ -736,7 +799,7 @@
           '<button class="word-group-toggle" type="button" data-act="toggle-category" data-category="' + UI.escapeHtml(group.name) + '" aria-expanded="' + String(!collapsed) + '">' +
             '<span class="group-chevron">' + UI.icon('chevronDown', 14) + '</span>' +
             '<span class="word-group-title">' + (group.name ? UI.escapeHtml(group.name) : '<span class="muted">未分类</span>') + '</span>' +
-            '<span class="chip ghost">' + group.words.length + ' 题</span>' +
+            '<span class="chip ghost">' + (state.community ? totalRequired : group.words.length) + ' 题</span>' +
           '</button>' +
           '<div class="word-group-progress" title="' + doneRequired + ' / ' + totalRequired + ' 次连线">' +
             '<div class="word-group-bar"><i style="width:' + pct + '%"></i></div>' +
@@ -755,17 +818,25 @@
   }
 
   function renderConditionBanner(word) {
+    if (state.community && !word) {
+      els.condText.textContent = state.stats.completed ? '社区已全部破解，点击下方小题查看答案。' : '作者试玩已完成。';
+      return;
+    }
     if (!word) {
       els.condText.innerHTML = '每个单词有<strong>各自的距离条件</strong>，选中单词后会显示在这里。';
       return;
     }
-    els.condText.innerHTML = '「<strong>' + UI.escapeHtml(word.text) + '</strong>」每步距离需满足 ' +
+    els.condText.innerHTML = '「<strong>' + UI.escapeHtml(state.preview?.text || (state.community ? C.questionName(word, foundPaths(word.id).length) : word.text)) + '</strong>」每步距离需满足 ' +
       '<span class="mono">' + UI.escapeHtml(C.describeCondition(C.wordCondition(state.puzzle, word))) + '</span>' +
       (C.wordWrap(state.puzzle, word) ? '，<span class="chip gold" style="height:19px;font-size:10px">可穿越边界</span>' : '');
   }
 
   function renderTarget() {
     const word = wordById(state.selectedWordId);
+    if (state.community) {
+      els.targetWord.parentElement.hidden = !!state.preview || state.finished;
+      if (state.preview) return renderConditionBanner(wordById(state.preview.wordId));
+    }
     renderConditionBanner(word);
     els.targetWord.innerHTML = '';
     if (!word) {
@@ -824,14 +895,15 @@
     state.badStep = null;
     renderAll();
     if (window.innerWidth < 820) {
-      UI.scrollToEl(els.boardCard, 64);
+      UI.scrollToEl(els.boardCard, 108);
     }
   }
 
   function onCellClick(x, y) {
+    if (state.preview || state.verifying) return;
     cancelDemo();
     if (state.finished || allComplete()) {
-      UI.toast('所有单词都已完成，可以重新开始或返回关卡库。', 'info', 2400);
+      UI.toast(state.community ? '点下方已解题目查看答案。' : '所有单词都已完成，可以重新开始或返回关卡库。', 'info', 2400);
       return;
     }
     startTimer();
@@ -952,27 +1024,20 @@
       return;
     }
     const path = state.draft.slice();
-    const activeCommunity = !!(state.community && state.me && state.me.status === 'active');
     if (state.community) {
       state.verifying = true;
       UI.setBusy(els.verifyBtn, true, '验证中');
       try {
-        if (activeCommunity) {
-          const data = await API.verifyPath(state.community.id, word.id, path, elapsed());
-          state.found = data.progress.found || state.found;
-          state.stats = data.stats || state.stats;
-          renderCommunityPanel();
-        } else {
-          await API.checkPath(state.community.id, word.id, path);
-          if (!state.found[word.id]) state.found[word.id] = [];
-          state.found[word.id].push(path);
-        }
+        const data = await API.verifyPath(state.community.id, word.id, path, elapsed());
+        applyShared(data.stats, data.progress);
+        renderCommunityPanel();
       } catch (err) {
         UI.toast(err.message || '这条连线没有通过服务端校验。', 'error', 4600);
         if (err.code === 'duplicate_path' || err.code === 'word_complete') {
           state.draft = [];
           renderBoard();
           renderTarget();
+          setTimeout(refreshShared, 0);
         }
         return;
       } finally {
@@ -1000,16 +1065,15 @@
       }
     }
     renderAll();
-    if (!state.community || !activeCommunity) saveProgress();
-    if (wordDone) {
+    if (!state.community) saveProgress();
+    if (state.community) {
+      UI.toast('找到「' + C.questionName(word, count - 1) + '」！', 'success', 2200);
+    } else if (wordDone) {
       UI.toast(word.repeat > 1
         ? '完成「' + word.text + '」' + word.repeat + ' 次！'
         : '找到「' + word.text + '」！', 'success', 2400);
     } else {
       UI.toast('第 ' + count + ' / ' + word.repeat + ' 次找到「' + word.text + '」。', 'success', 2200);
-    }
-    if (state.community && !activeCommunity) {
-      setTimeout(() => UI.toast('当前是游客 / 待审核模式，这次连线没有计入全站进度。', 'info', 3800), 900);
     }
     if (state.finished) {
       setTimeout(showCompletion, 750);
@@ -1036,11 +1100,8 @@
     const p = state.puzzle;
     const time = C.formatDuration(elapsed());
     const community = !!state.community;
-    const active = !!(state.me && state.me.status === 'active');
     const callout = community
-      ? (active
-        ? '这次通关已经计入全站进度。作者可以点「标答对照」查看自己的答案线。'
-        : '当前是游客 / 待审核模式：本局可以完成，但这次通关没有计入全站进度。')
+      ? state.community.isOwner ? '作者试玩不计入社区首解。' : '所有小题均已破解。你可以在题目列表查看每条答案。'
       : '所有判定都由距离条件实时计算，本页没有读取任何答案文件。';
     const body =
       '<div class="complete-screen">' +
@@ -1048,9 +1109,13 @@
         '<h2 class="complete-title">通关</h2>' +
         '<p class="complete-sub">' + UI.escapeHtml(p.name) + '</p>' +
         '<div class="complete-stats">' +
-          '<div class="complete-stat"><strong>' + time + '</strong><span>用时</span></div>' +
-          '<div class="complete-stat"><strong>' + p.words.length + '</strong><span>单词</span></div>' +
-          '<div class="complete-stat"><strong>' + totalFoundPaths() + '</strong><span>连线</span></div>' +
+          (community
+            ? `<div class="complete-stat"><strong>${state.stats.totalFound} / ${state.stats.required}</strong><span>社区已解</span></div>
+               <div class="complete-stat"><strong>${state.stats.contributors.length}</strong><span>首解玩家</span></div>
+               <div class="complete-stat"><strong>${state.stats.progressRate}%</strong><span>完成度</span></div>`
+            : `<div class="complete-stat"><strong>${time}</strong><span>用时</span></div>
+               <div class="complete-stat"><strong>${p.words.length}</strong><span>单词</span></div>
+               <div class="complete-stat"><strong>${totalFoundPaths()}</strong><span>连线</span></div>`) +
         '</div>' +
         '<div class="callout callout-info" style="text-align:left">' + UI.icon('info', 17) +
           '<span>' + UI.escapeHtml(callout) + '</span>' +
@@ -1076,7 +1141,7 @@
           { label: '返回关卡库', onClick: () => { location.href = 'index.html'; } }
         ];
     UI.openModal({
-      title: community ? '全站进度已更新' : '全部完成',
+      title: community ? (state.community.isOwner ? '作者试玩完成' : '社区已通关') : '全部完成',
       eyebrow: community ? 'Community clear' : 'Level clear',
       body,
       className: 'modal-small',
@@ -1131,74 +1196,36 @@
    * 社区进度与作者标答
    * ------------------------------------------------------------------ */
 
-  function communityWordStat(wordId) {
-    if (!state.stats || !Array.isArray(state.stats.words)) return null;
-    return state.stats.words.find(item => item.id === wordId) || null;
-  }
-
-  function communityCategoryStat(name) {
-    if (!state.stats || !Array.isArray(state.stats.categories)) return null;
-    return state.stats.categories.find(item => item.name === name) || null;
-  }
-
   function spanText(seconds) {
-    const s = Math.max(0, Number(seconds) || 0);
-    if (s < 60) return '不到 1 分钟';
-    const m = Math.floor(s / 60);
-    if (m < 60) return m + ' 分钟';
-    const h = Math.floor(m / 60);
-    if (h < 24) return h + ' 小时';
-    const d = Math.floor(h / 24);
-    if (d < 30) return d + ' 天' + (h % 24 ? ' ' + (h % 24) + ' 小时' : '');
-    return Math.floor(d / 30) + ' 个月' + (d % 30 ? ' ' + (d % 30) + ' 天' : '');
+    if (seconds == null) return '时间未知';
+    const s = Math.floor(seconds);
+    if (s < 60) return s + ' 秒';
+    if (s < 3600) return Math.floor(s / 60) + ' 分 ' + s % 60 + ' 秒';
+    if (s < 86400) return Math.floor(s / 3600) + ' 小时 ' + Math.floor(s / 60) % 60 + ' 分';
+    return Math.floor(s / 86400) + ' 天 ' + Math.floor(s / 3600) % 24 + ' 小时';
   }
 
   function renderCommunityPanel() {
-    if (!els.communityPanel || !state.community) return;
-    const s = state.stats || state.community.stats || {};
-    const start = Date.parse(state.community.publishedAt || state.community.createdAt || '');
-    const end = s.firstCompletedAt ? Date.parse(s.firstCompletedAt) : Date.now();
-    const alive = spanText(start ? (end - start) / 1000 : 0);
-    const cats = Array.isArray(s.categories) ? s.categories : [];
-    const catRows = cats.map(cat =>
-      '<div class="community-cat-row">' +
-        '<span class="community-cat-name">' + (cat.name ? UI.escapeHtml(cat.name) : '<span class="muted">未分类</span>') + '</span>' +
-        '<div class="community-bar sm"><i style="width:' + Math.max(0, Math.min(100, cat.rate || 0)) + '%"></i></div>' +
-        '<span class="mono community-cat-rate">' + (cat.rate || 0) + '%</span>' +
-      '</div>'
-    ).join('');
-    const guest = !state.me;
-    const active = state.me && state.me.status === 'active';
+    const s = state.stats;
+    const order = q => q.order ?? (q.solver ? s.required + 1 : s.required + 2);
+    const rows = [...s.words].sort((a,b) => order(a) - order(b));
+    const max = Math.max(1, ...rows.map(q => q.survivalSeconds || 0));
+    const bars = rows.map(q => {
+      const rank = q.order ? '#' + q.order : q.solver ? '历史' : '待解';
+      const label = q.solver ? UI.escapeHtml(q.solver.displayName) : '仍在计时';
+      const width = (q.survivalSeconds || 0) * 100 / max;
+      return `<li class="life-row${q.solver ? '' : ' ongoing'}">
+        <span class="life-rank">${rank}</span>
+        <div class="life-detail"><div><strong>${UI.escapeHtml(q.text)}</strong><span>${label}</span></div>
+        <div class="life-track">${q.survivalSeconds == null ? '' : `<i style="width:${width}%"></i>`}</div></div>
+        <span class="life-time">${spanText(q.survivalSeconds)}</span></li>`;
+    }).join('');
     els.communityPanel.hidden = false;
-    els.communityPanel.innerHTML =
-      '<div class="community-play-head">' +
-        '<div>' +
-          '<div class="eyebrow">社区已解 ' + s.totalFound + '/' + s.required + ' 题</div>' +
-          '<div class="community-play-rate"><strong>' + (s.progressRate || 0) + '%</strong>' +
-            '<span>' + (s.players || 0) + ' 人挑战 · ' + (s.completed || 0) + ' 人通关' +
-            (s.avgSeconds ? ' · 平均 ' + C.formatDuration(s.avgSeconds * 1000) : '') + '</span>' +
-          '</div>' +
-        '</div>' +
-        '<div class="community-play-times">' +
-          '<span>创建 ' + UI.formatDate(state.community.publishedAt) + '</span>' +
-          '<span>全题解出 ' + (s.firstCompletedAt ? UI.formatDate(s.firstCompletedAt) : '尚未完成') + '</span>' +
-          '<span>存活 ' + (s.firstCompletedAt ? '完成前 ' + alive : '已 ' + alive) + '</span>' +
-        '</div>' +
-      '</div>' +
-      '<div class="community-bar" role="progressbar" aria-label="社区小题完成度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + (s.progressRate || 0) + '"><i style="width:' + Math.max(0, Math.min(100, s.progressRate || 0)) + '%"></i></div>' +
-      (catRows ? '<div class="community-cats">' + catRows + '</div>' : '') +
-      '<div class="small">首解贡献 · 每题只计首位解出者，作者试玩不计入</div>' +
-      UI.contributionChart(s) +
-      (guest
-        ? '<div class="community-guest-note">游客模式：可以试玩，进度不计入全站。' +
-          '<a href="account.html?next=' + encodeURIComponent('play.html?community=' + state.community.id) + '">登录 / 注册</a></div>'
-        : !active
-          ? '<div class="community-guest-note">当前账号未通过审核或被限制：本局不计入全站。' +
-            '<a href="account.html?next=' + encodeURIComponent('play.html?community=' + state.community.id) + '">查看账号</a></div>'
-          : '') +
-      (state.community.canViewAnswers
-        ? '<div class="community-author-note">作者试玩仅保留个人进度。可以点顶部「标答」查看自己的答案线，并与当前进度对照。</div>'
-        : '');
+    els.communityPanel.innerHTML = `<div class="solve-summary"><h2>首解贡献</h2><strong>已解 ${s.totalFound} / ${s.required} · ${s.progressRate}%</strong></div>
+      ${UI.contributionChart(s)}
+      <div class="solve-summary"><h2>破解顺序与存活时间</h2></div>
+      <p class="small muted">从 ${UI.formatDate(state.community.publishedAt)} 发布起计时，首解后停止。${rows.some(q => q.solver && !q.order) ? '历史题目缺少时间，不参与排序。' : ''}</p>
+      <ol class="life-list">${bars}</ol>`;
   }
 
   function setAnswerButtonLabel(text) {
@@ -1208,6 +1235,7 @@
   }
 
   async function toggleAnswers() {
+    if (state.preview) previewAnswer(null);
     if (!state.answers) {
       await loadAnswers();
       return;

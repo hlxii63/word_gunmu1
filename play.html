@@ -25,6 +25,7 @@
         <span class="brand-text"><strong>字格</strong><small>WORD GUNMU</small></span>
       </a>
       <div class="top-actions">
+        <a class="btn btn-soft btn-sm" href="community.html" id="backCommunity" hidden>返回社区</a>
         <button class="btn btn-ghost icon-only" id="rulesBtn" type="button" aria-label="规则与按钮图例" title="规则">
           <svg class="icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M8 7h8M8 11h6"/></svg>
           <span class="btn-label">规则</span>
@@ -65,8 +66,6 @@
         </div>
       </section>
 
-      <section class="card community-play-panel" id="communityPanel" hidden></section>
-
       <section class="card board-card" id="boardCard" style="margin-bottom:14px">
         <div class="board-top">
           <div class="board-top-left">
@@ -95,6 +94,10 @@
               <svg class="board-svg" id="boardSvg" viewBox="0 0 5 5" aria-hidden="true"></svg>
             </div>
           </div>
+        </div>
+        <div id="sharedAnswer" class="shared-answer" hidden>
+          <div><strong id="sharedName"></strong><div id="sharedPath" class="mono"></div></div>
+          <button type="button" class="btn btn-soft btn-sm" id="closeShared">收起答案</button>
         </div>
         <div class="target-bar">
           <div id="targetWord" class="target-word"></div>
@@ -140,6 +143,8 @@
           <div class="word-groups" id="wordGrid"></div>
         </div>
       </section>
+
+      <section class="card community-play-panel" id="communityPanel" hidden></section>
 
       <div class="foot-note">
         <span>试玩页不读取答案文件 · 每个单词按自己的条件实时计算</span>

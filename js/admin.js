@@ -50,7 +50,7 @@
       els.authSlot.innerHTML = '<a class="btn btn-primary" href="account.html?next=admin.html">登录</a>';
       return;
     }
-    els.authSlot.innerHTML = '<a class="user-chip" href="account.html"><span class="user-avatar">' +
+    els.authSlot.innerHTML = '<a class="user-chip" href="account.html?tab=profile"><span class="user-avatar">' +
       UI.escapeHtml((state.me.displayName || state.me.username).slice(0, 1).toUpperCase()) +
       '</span><span class="user-chip-text"><strong>' + UI.escapeHtml(state.me.displayName || state.me.username) +
       '</strong><small>开发者</small></span></a>';
@@ -170,8 +170,8 @@
             ' <span class="status-pill ' + (level.status === 'published' ? 'good' : 'warn') + '">' + (level.status === 'published' ? '已发布' : '已下架') + '</span></div>' +
           '<div class="admin-row-meta">' +
             '作者 ' + UI.escapeHtml(level.needsAuthor ? '待绑定' : level.author.displayName) +
-            ' · ' + level.wordCount + ' 词 · 难度 ' + level.difficulty +
-            ' · ' + level.stats.players + ' 人挑战 · ' + level.stats.completed + ' 人通关' +
+            ' · ' + level.requiredCount + ' 题 · 难度 ' + level.difficulty +
+            ' · ' + level.stats.players + ' 人参与 · 已解 ' + level.stats.totalFound + ' 题' +
             ' · 发布 ' + UI.formatDate(level.publishedAt) +
           '</div>' +
         '</div>' +

@@ -1336,48 +1336,76 @@
     return out;
   }
 
-  // 社区按单词去重。个人仍可继续寻找 repeat 要求的其他路径。
-  function recordFirstSolve(level, stats, wordId, player) {
-    if (player.id === level.authorId) return;
-    const solves = stats.firstSolves || (stats.firstSolves = {});
-    if (Object.hasOwn(solves, wordId) || Number(stats.wordFound?.[wordId]) > 0) return;
-    Object.defineProperty(solves, wordId, {enumerable: true, value: {
-      id: player.id, displayName: player.displayName || player.username, at: nowIso()
-    }});
+  // 同一个词的不同合法路径按提交顺序占用小题，编号不对应作者标答的排列。
+  function questionName(word, index) {
+    return word.repeat > 1 ? word.text + '-' + (index + 1) : word.text;
+  }
+
+  function solveEntries(level, stats, word) {
+    const list = stats.solves?.[word.id];
+    if (Array.isArray(list)) return list.filter(s => s.id && s.id !== level.authorId).slice(0, word.repeat || 1);
+    const old = stats.firstSolves?.[word.id];
+    if (old?.id) return old.id === level.authorId ? [] : [old];
+    return Number(stats.wordFound?.[word.id]) > 0 ? [{id: 'legacy', displayName: '历史匿名'}] : [];
+  }
+
+  function recordFirstSolve(level, stats, wordId, player, path) {
+    const word = level.puzzle.words.find(w => w.id === wordId);
+    if (!word || player.id === level.authorId) return false;
+    const list = solveEntries(level, stats, word);
+    if (list.length >= (word.repeat || 1) || list.some(s => !path || (s.path && pathKey(s.path) === pathKey(path)))) return false;
+    stats.solves ||= {};
+    stats.sequence = (stats.sequence || 0) + 1;
+    stats.solves[wordId] = [...list, {
+      id: player.id, displayName: player.displayName || player.username, at: nowIso(), path, seq: stats.sequence
+    }];
+    return true;
   }
 
   function communityStats(level, stats = {}) {
     const players = Math.max(0, Number(stats.players) || 0);
-    const completed = Math.min(players, Math.max(0, Number(stats.completed) || 0));
     const counts = new Map();
-    const words = level.puzzle.words.map(word => {
-      const entry = stats.firstSolves?.[word.id];
-      const solver = entry?.id ? (entry.id === level.authorId ? null : entry)
-        : Number(stats.wordFound?.[word.id]) > 0 ? {id: 'legacy', displayName: '历史匿名'} : null;
-      if (solver) {
-        if (!counts.has(solver.id)) counts.set(solver.id, {id: solver.id, displayName: solver.displayName, count: 0});
-        counts.get(solver.id).count++;
-      }
-      return {id: word.id, text: word.text, repeat: word.repeat || 1, category: categoryName(word),
-        solver, found: solver ? 1 : 0, rate: solver ? 100 : 0};
+    const start = Date.parse(level.publishedAt || level.createdAt);
+    const now = Date.now();
+    const lifetime = end => Number.isFinite(start) && Number.isFinite(end) ? Math.max(0, Math.floor((end - start) / 1000)) : null;
+    const percent = (n, total) => !total ? 0 : n === total ? 100 : Math.min(99, Math.round(n * 100 / total));
+    const words = level.puzzle.words.flatMap(word => {
+      const entries = solveEntries(level, stats, word);
+      return Array.from({length: word.repeat || 1}, (_, index) => {
+        const entry = entries[index];
+        const solver = entry ? {id: entry.id, displayName: entry.displayName, at: entry.at || null} : null;
+        if (solver) {
+          if (!counts.has(solver.id)) counts.set(solver.id, {id: solver.id, displayName: solver.displayName, count: 0});
+          counts.get(solver.id).count++;
+        }
+        return {id: word.repeat > 1 ? word.id + ':' + (index + 1) : word.id, wordId: word.id, index,
+          text: questionName(word, index), repeat: 1, category: categoryName(word), solver,
+          path: entry?.path || null, example: !!entry?.example, order: null, sequence: entry?.seq || 0,
+          survivalSeconds: lifetime(solver ? Date.parse(solver.at) : now), found: solver ? 1 : 0, rate: solver ? 100 : 0};
+      });
     });
+    const solved = words.filter(w => w.solver);
+    const timed = solved.filter(w => Number.isFinite(Date.parse(w.solver.at)))
+      .sort((a,b) => Date.parse(a.solver.at) - Date.parse(b.solver.at) || a.sequence - b.sequence);
+    timed.forEach((w,i) => { w.order = i + 1; });
     const categories = categoriesInOrder(level.puzzle).map(name => {
       const list = words.filter(w => w.category === name);
       const found = list.filter(w => w.solver).length;
-      return {name, words: list.length, slots: list.length, found, rate: list.length ? Math.round(found * 100 / list.length) : 0};
+      return {name, words: list.length, slots: list.length, found, rate: percent(found, list.length)};
     });
     const required = words.length;
-    const totalFound = words.filter(w => w.solver).length;
-    const first = required && totalFound === required
-      ? words.map(w => w.solver.at || stats.firstCompletedAt || stats.updatedAt).filter(Boolean).sort().pop() || null : null;
+    const totalFound = solved.length;
+    const completed = required && totalFound === required ? 1 : 0;
+    const last = timed.at(-1);
+    // 缺少时间的历史解可能晚于有时间的旧记录，但一定早于本版新增的首解。
+    const finishedAt = timed.length === required || last?.sequence ? last?.solver.at : stats.firstCompletedAt;
+    const first = completed ? finishedAt || null : null;
     return {
       players, completed, required, totalFound, words, categories,
       contributors: [...counts.values()].sort((a,b) => b.count - a.count),
-      completionRate: players ? Math.round(completed * 100 / players) : 0,
-      progressRate: required ? Math.round(totalFound * 100 / required) : 0,
-      avgSeconds: completed ? Math.round((Number(stats.totalElapsedMs) || 0) / completed / 1000) : 0,
-      firstCompletedAt: first, lastCompletedAt: stats.lastCompletedAt || null,
-      survivalSeconds: Math.max(0, Math.round(((Date.parse(first) || Date.now()) - (Date.parse(level.publishedAt) || Date.now())) / 1000))
+      completionRate: completed * 100, progressRate: percent(totalFound, required),
+      firstCompletedAt: first, lastCompletedAt: first,
+      survivalSeconds: lifetime(completed ? Date.parse(first) : now)
     };
   }
 
@@ -2037,7 +2065,7 @@
    * ------------------------------------------------------------------ */
 
   const api = {
-    VERSION, MAX_BOARD, EPS, communityStats, recordFirstSolve,
+    VERSION, MAX_BOARD, EPS, communityStats, recordFirstSolve, solveEntries, questionName,
     deepClone, nowIso, newId, clamp, fmtNum, formatDistance, formatDuration,
     safeFileName, normalizeWordText, isValidWordText, safeId,
     wrapDelta, stepMetrics, lineSegments, pathKey, pointKey, pathsEqual, coords,

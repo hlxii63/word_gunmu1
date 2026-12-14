@@ -37,9 +37,7 @@
       notice: document.getElementById('communityNotice'),
       authSlot: document.getElementById('authSlot'),
       statLevels: document.getElementById('statLevels'),
-      statPlayers: document.getElementById('statPlayers'),
       statCompletions: document.getElementById('statCompletions'),
-      statWords: document.getElementById('statWords'),
       heroUpload: document.getElementById('heroUploadBtn'),
       uploadLink: document.getElementById('uploadLink')
     };
@@ -76,7 +74,7 @@
     const initial = (user.displayName || user.username || '字').slice(0, 1).toUpperCase();
     const role = user.role === 'developer' ? '开发者' : user.status === 'pending' ? '待审核' : user.status === 'restricted' ? '已限制' : '玩家';
     els.authSlot.innerHTML =
-      '<a class="user-chip" href="account.html?next=community.html" title="账号与审核状态">' +
+      '<a class="user-chip" href="account.html?tab=profile&amp;next=community.html" title="账号与审核状态">' +
         '<span class="user-avatar">' + UI.escapeHtml(initial) + '</span>' +
         '<span class="user-chip-text"><strong>' + UI.escapeHtml(user.displayName || user.username) + '</strong><small>' + role + '</small></span>' +
       '</a>';
@@ -146,13 +144,11 @@
     const o = state.overview;
     if (!o) return;
     els.statLevels.textContent = o.levels;
-    els.statPlayers.textContent = o.starts;
     els.statCompletions.textContent = o.completions;
-    els.statWords.textContent = o.words;
   }
 
   function sortLabel(sort) {
-    return ({ latest: '最新发布', popular: '最多人玩', progress: '全站完成度', difficult: '难度', words: '单词数' })[sort] || '最新发布';
+    return ({ latest: '最新发布', popular: '最多人玩', progress: '全站完成度', difficult: '难度', words: '小题数' })[sort] || '最新发布';
   }
 
   function renderList() {
@@ -179,22 +175,19 @@
     const stats = level.stats || {};
     const categories = Array.isArray(level.categories) ? level.categories : [];
     const chips = categories.slice(0, 4).map(cat =>
-      '<span class="chip ghost">' + UI.escapeHtml(cat.name || '未分类') + ' <span class="muted">' + cat.words + '</span></span>'
+      '<span class="chip ghost">' + UI.escapeHtml(cat.name || '未分类') + ' <span class="muted">' + cat.required + '</span></span>'
     ).join('') + (categories.length > 4 ? '<span class="more">+' + (categories.length - 4) + '</span>' : '');
     const diff = Number.isInteger(level.difficulty) ? level.difficulty : Number(level.difficulty || 1).toFixed(1);
     const rate = Math.max(0, Math.min(100, Number(stats.progressRate) || 0));
     const first = stats.firstCompletedAt
       ? UI.formatDate(stats.firstCompletedAt)
-      : '尚未完成';
+      : stats.completed ? '时间未知' : '尚未完成';
     const startTime = Date.parse(level.publishedAt || level.createdAt || '');
     const endTime = stats.firstCompletedAt ? Date.parse(stats.firstCompletedAt) : Date.now();
     const alive = formatSpan(startTime ? (endTime - startTime) / 1000 : 0);
-    const survival = stats.firstCompletedAt ? '完成前 ' + alive : '已存活 ' + alive;
-    const metaLine = stats.players
-      ? stats.players + ' 人挑战 · ' + stats.completed + ' 人通关' +
-        (stats.avgSeconds ? ' · 平均 ' + C.formatDuration(stats.avgSeconds * 1000) : '')
-      : '还没有人挑战';
-    const authorHref = 'player.html?id=' + encodeURIComponent(level.author.id);
+    const survival = stats.firstCompletedAt ? '完成前 ' + alive : stats.completed ? '时间未知' : '已存活 ' + alive;
+    const metaLine = stats.players ? stats.players + ' 人参与' : '等待挑战';
+    const author = level.author.id ? '<a href="player.html?id=' + encodeURIComponent(level.author.id) + '">' + UI.escapeHtml(level.author.displayName) + '</a>' : '待绑定';
     const actions = [
       '<a class="btn btn-soft btn-sm" href="play.html?community=' + encodeURIComponent(level.id) + '">' + UI.icon('play', 14) + '试玩</a>'
     ];
@@ -208,7 +201,7 @@
       '<div class="community-card-top">' +
         '<div style="min-width:0">' +
           '<div class="community-card-title">' + UI.escapeHtml(level.title) + '</div>' +
-          '<div class="community-card-author">作者 <a href="' + authorHref + '">' + UI.escapeHtml(level.author.displayName || '待绑定') + '</a>' +
+          '<div class="community-card-author">作者 ' + author +
             '<span class="dot"></span><span>' + UI.formatDate(level.publishedAt) + '</span>' +
             '<span class="dot"></span><span class="mono">' + level.width + ' × ' + level.height + '</span>' +
           '</div>' +
@@ -220,7 +213,7 @@
       '<div class="community-progress">' +
         '<div class="community-progress-head"><span>社区完成 ' + stats.totalFound + '/' + stats.required + ' 题</span><strong>' + rate + '%</strong></div>' +
         '<div class="community-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + rate + '"><i style="width:' + rate + '%"></i></div>' +
-        '<div class="community-progress-sub"><span>' + UI.escapeHtml(metaLine) + '</span><span>' + level.wordCount + ' 个单词 · ' + level.requiredCount + ' 条线</span></div>' +
+        '<div class="community-progress-sub"><span>' + UI.escapeHtml(metaLine) + '</span><span>' + stats.contributors.length + ' 人贡献首解</span></div>' +
       '</div>' +
       UI.contributionChart(stats) +
       '<div class="community-times">' +
@@ -255,11 +248,10 @@
     event.preventDefault();
     const id = btn.dataset.id;
     const title = btn.dataset.title || '这个关卡';
-    const isDeveloper = state.me && state.me.role === 'developer';
     const ok = await UI.confirm({
       title: '删除社区关卡',
       message: '确定删除「' + title + '」吗？',
-      detail: isDeveloper ? '开发者删除会同时移除标答和所有人的进度，无法恢复。' : '会同时移除标答和所有人的进度，无法恢复。',
+      detail: '会同时移除标答和所有人的进度，无法恢复。',
       danger: true,
       okLabel: '删除'
     });

@@ -64,7 +64,7 @@
       els.authSlot.innerHTML = '<a class="btn btn-primary" href="account.html?next=upload.html">登录 / 注册</a>';
       return;
     }
-    els.authSlot.innerHTML = '<a class="user-chip" href="account.html?next=upload.html"><span class="user-avatar">' +
+    els.authSlot.innerHTML = '<a class="user-chip" href="account.html?tab=profile&amp;next=upload.html"><span class="user-avatar">' +
       UI.escapeHtml((user.displayName || user.username).slice(0, 1).toUpperCase()) +
       '</span><span class="user-chip-text"><strong>' + UI.escapeHtml(user.displayName || user.username) +
       '</strong><small>' + (user.status === 'pending' ? '待审核' : user.status === 'restricted' ? '已限制' : '已登录') +

@@ -394,19 +394,21 @@
   }
 
   function contributionChart(stats) {
-    const groups = stats.contributors || [];
-    if (!groups.length) return '<p class="muted small">尚无首解，等你找到第一题。</p>';
+    const groups = [...(stats.contributors || [])];
+    const total = stats.required || 0;
+    if (!total) return '';
+    if (total > stats.totalFound) groups.push({id: 'remaining', displayName: '未完成', count: total - stats.totalFound});
     let count = 0;
     const sectors = [];
     const rows = groups.map((group, i) => {
-      const color = group.id === 'legacy' ? '#939a98' : `hsl(${(172 + i * 137.5) % 360}, 54%, 41%)`;
-      const start = count * 100 / stats.totalFound;
+      const color = group.id === 'remaining' ? '#d9dedb' : group.id === 'legacy' ? '#939a98' : `hsl(${(172 + i * 137.5) % 360}, 54%, 41%)`;
+      const start = count * 100 / total;
       count += group.count;
-      sectors.push(`${color} ${start}% ${count * 100 / stats.totalFound}%`);
-      const pct = Math.round(group.count * 1000 / stats.totalFound) / 10;
+      sectors.push(`${color} ${start}% ${count * 100 / total}%`);
+      const pct = Math.round(group.count * 1000 / total) / 10;
       return `<li><i style="background:${color}"></i><span>${escapeHtml(group.displayName)}</span><b>${group.count} 题 · ${pct}%</b></li>`;
     });
-    return `<div class="solve-chart"><div aria-hidden="true" style="background:conic-gradient(${sectors.join(',')})"></div><ul aria-label="已完成小题的首解占比">${rows.join('')}</ul></div>`;
+    return `<div class="solve-chart"><div aria-hidden="true" style="background:conic-gradient(${sectors.join(',')})"></div><ul aria-label="全部小题的首解与未完成占比">${rows.join('')}</ul></div>`;
   }
 
   root.WGUI = {
