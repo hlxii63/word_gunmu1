@@ -5,6 +5,7 @@
   const API = window.WGAPI;
 
   let me = null;
+  let first = false;
   let nextUrl = 'community.html';
 
   document.addEventListener('DOMContentLoaded', boot);
@@ -17,7 +18,7 @@
     me = await API.me(true);
     bind();
     if (me) renderSignedIn();
-    else renderForms('login');
+    else { first = !!host.firstRegistration; renderForms(first ? 'register' : 'login'); }
   }
 
   function renderStatic(host) {
@@ -120,6 +121,11 @@
     document.getElementById('accountSub').textContent = login
       ? '登录后可以保存进度、上传关卡和管理自己的作品。'
       : '注册申请会进入开发者审核名单。通过后即可上传关卡、保存进度并参与全站统计。';
+    document.getElementById('reasonField').hidden = first;
+    document.getElementById('registerReason').required = !first;
+    document.getElementById('registerBtn').textContent = first ? '创建开发者账号' : '提交注册申请';
+    document.getElementById('registerHint').textContent = first ? '创建后，其他玩家需经你审核才能登录。' : '审核通过后即可登录。等待期间可作为游客浏览和试玩。';
+    if (first && !login) document.getElementById('accountSub').textContent = '社区还没有账号。首位注册者将成为唯一开发者，无需填写理由。';
     document.getElementById('accountStatus').classList.add('hidden');
     document.getElementById('accountTitle').scrollIntoView({ block: 'nearest', behavior: UI.prefersReducedMotion() ? 'auto' : 'smooth' });
   }
@@ -162,7 +168,7 @@
     event.preventDefault();
     const form = event.currentTarget;
     const username = form.querySelector('#registerUsername').value.trim();
-    const displayName = form.querySelector('#registerDisplay').value.trim();
+    const reason = form.querySelector('#registerReason').value.trim();
     const password = form.querySelector('#registerPassword').value;
     const password2 = form.querySelector('#registerPassword2').value;
     if (!/^[A-Za-z0-9_]{3,24}$/.test(username)) {
@@ -179,12 +185,19 @@
     }
     setBusy(form, true, '提交中');
     try {
-      const data = await API.register(username, password, displayName);
-      me = data.user;
-      setStatus(data.message || '注册申请已提交，等待审核。', 'success');
-      renderSignedIn();
-      UI.toast('注册申请已提交，等待开发者审核。', 'success', 4200);
+      const data = await API.register(username, password, reason);
+      form.reset();
+      first = false;
+      me = data.user || null;
+      if (me) renderSignedIn();
+      else {
+        renderForms('login');
+        document.getElementById('loginUsername').value = username;
+      }
+      setStatus(data.message, 'success');
+      setBusy(form, false);
     } catch (err) {
+      if (err.code === 'missing_reason') { first = false; renderForms('register'); }
       setStatus(err.message || '注册失败。', 'error');
       UI.setBusy(form.querySelector('button[type="submit"]'), false);
     }

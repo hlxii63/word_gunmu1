@@ -4,6 +4,7 @@
   "private": true,
   "description": "字格 Word Gunmu：单词连线谜题编辑器、试玩与社区题库",
   "scripts": {
+    "start": "node server.mjs",
     "test": "node tests/core.test.js && node tests/gitee.test.js && node tests/community.test.js",
     "sync-core": "cp js/core.js cloud-functions/_lib/core.cjs"
   },

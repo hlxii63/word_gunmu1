@@ -47,23 +47,41 @@ async function main() {
   assert.equal(res.status, 200);
   assert.equal(res.json.seeded, true);
 
+  delete globalThis.__WORDGUNMU_TEST_STORE__;
+  const { openStore } = await import('../sqlite-store.mjs');
+  const { useStore } = await import('../cloud-functions/_lib/store.js');
+  useStore(openStore(':memory:'));
+  assert.equal((await api('GET','health')).json.firstRegistration, true);
+  const candidates = ['founder1','founder2'];
+  const race = await Promise.all(candidates.map(username => api('POST','auth/register', {username, password: ENV.SEED_ADMIN_PASSWORD, reason: '竞选'})));
+  assert.deepEqual(race.map(r => r.status).sort(), [201,202]);
+  const founder = candidates[race.findIndex(r => r.status === 201)];
+  assert.equal((await api('GET','health')).json.firstRegistration, false);
+  const adminCookie = cookie;
   cookie = '';
-  res = await api('POST', 'auth/register', { username: 'tester', password: 'password-123', displayName: '测试玩家' });
-  assert.equal(res.status, 201);
-  assert.equal(res.json.user.status, 'pending');
-  const pendingId = res.json.user.id;
-
-  cookie = '';
-  res = await api('POST', 'auth/login', { username: 'hlxii63', password: ENV.SEED_ADMIN_PASSWORD });
-  assert.equal(res.status, 200);
-  assert.equal(res.json.user.role, 'developer');
-
+  const applicant = { username: 'tester', password: 'password-123' };
+  assert.equal((await api('POST','auth/register',applicant)).status,400);
+  res = await api('POST', 'auth/register', {...applicant, reason: '我要参加', role: 'developer'});
+  assert.equal(res.status, 202);
+  assert.equal(res.json.user, undefined);
+  assert.equal(cookie,'');
+  assert.equal((await api('POST','auth/login',applicant)).json.error.code,'approval_pending');
+  assert.equal((await api('POST','auth/register',{...applicant,username:'TESTER',reason:'重复'})).status,409);
+  assert.equal((await api('GET','admin/users')).status,401);
+  cookie = adminCookie;
   res = await api('GET', 'admin/users?status=pending');
-  assert.ok(res.json.users.some(user => user.id === pendingId));
-
-  res = await api('POST', 'admin/users/' + pendingId + '/approve', {});
+  const pending = res.json.users.find(u => u.username === 'tester');
+  assert.equal(pending.registrationReason, '我要参加');
+  assert.equal(pending.passwordHash, undefined);
+  const other = res.json.users.find(u => u.username !== 'tester');
+  assert.equal((await api('POST','admin/users/'+other.id+'/reject',{})).status,200);
+  assert.equal((await api('POST','auth/login',{username:other.username,password:ENV.SEED_ADMIN_PASSWORD})).json.error.code,'account_rejected');
+  res = await api('POST', 'admin/users/' + pending.id + '/approve', {});
   assert.equal(res.status, 200);
   assert.equal(res.json.user.status, 'active');
+  assert.equal(res.json.user.role, 'player');
+  assert.equal((await api('POST','admin/users/'+pending.id+'/role',{role:'developer'})).status,400);
+  assert.equal((await api('GET','players/'+pending.id)).json.user.registrationReason, undefined);
 
   const puzzle = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo-neighbor.puzzle.json'), 'utf8'));
   const answer = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/demo-neighbor.answer.json'), 'utf8'));
@@ -72,6 +90,10 @@ async function main() {
   res = await api('POST', 'levels', { title: '社区测试关', description: '集成测试', puzzle, answer });
   assert.equal(res.status, 201);
   const levelId = res.json.levelId;
+  assert.equal((await api('GET','levels/'+levelId)).json.level.isOwner,true);
+  assert.equal((await api('POST','levels/'+levelId+'/start',{})).json.stats.players,0);
+  assert.equal((await api('POST','levels/'+levelId+'/verify',{ wordId:'w1',path:answer.solutions.w1[0] })).status,200);
+  assert.equal((await api('GET','levels/'+levelId+'/stats')).json.stats.totalFound,0);
 
   res = await api('GET', 'levels/' + levelId);
   assert.equal(res.status, 200);
@@ -85,6 +107,7 @@ async function main() {
   res = await api('POST', 'auth/login', { username: 'tester', password: 'password-123' });
   assert.equal(res.status, 200);
 
+  assert.equal((await api('GET','admin/users')).status,403);
   res = await api('POST', 'levels/' + levelId + '/start', {});
   assert.equal(res.status, 200);
   assert.equal(res.json.stats.players, 1);
@@ -104,7 +127,7 @@ async function main() {
   assert.equal(res.status, 403, '非作者不能读取标答');
 
   cookie = '';
-  res = await api('POST', 'auth/login', { username: 'hlxii63', password: ENV.SEED_ADMIN_PASSWORD });
+  res = await api('POST', 'auth/login', { username: founder, password: ENV.SEED_ADMIN_PASSWORD });
   assert.equal(res.status, 200);
   res = await api('GET', 'levels/' + levelId + '/answers');
   assert.equal(res.status, 200);

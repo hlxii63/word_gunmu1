@@ -38,6 +38,7 @@
           data = null;
         }
         state.ok = response.ok && !!data && data.ok === true;
+        state.firstRegistration = state.ok && data.firstRegistration === true;
         if (!state.ok) {
           state.reason = response.status === 404
             ? '当前托管环境没有社区接口'
@@ -57,7 +58,7 @@
   }
 
   function snapshot() {
-    return { ok: state.ok, static: state.checked && !state.ok, reason: state.reason, mode: state.mode || '' };
+    return { firstRegistration: state.firstRegistration, ok: state.ok, static: state.checked && !state.ok, reason: state.reason, mode: state.mode || '' };
   }
 
   function isStatic() {

@@ -155,6 +155,7 @@ export function validPassword(password) {
 }
 
 export async function userByName(username) {
+  if (!validUsername(username)) return null;
   const index = await readJson('users/by-name/' + usernameKey(username) + '.json');
   if (!index || !index.id) return null;
   return readJson('users/' + index.id + '.json');
@@ -250,7 +251,7 @@ export async function currentSession(request) {
     return null;
   }
   const user = await userById(session.userId);
-  if (!user) return null;
+  if (!user || ['pending', 'rejected'].includes(user.status)) return null;
   return { session, tokenHash, user };
 }
 

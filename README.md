@@ -7,6 +7,21 @@
 > 纯静态版（长期免费）：<https://hlxii63.github.io/word_gunmu1/>
 > 当前为第二轮：本地编辑器 / 试玩 / 本地关卡库，另加 EdgeOne 社区账号、审核、上传、全站共享进度和作者标答对照。
 
+## 账号版（Node.js 24 + SQLite）
+
+运行 `npm ci` 和 `npm start`，打开 `http://127.0.0.1:8787/account.html`。先在本地注册唯一开发者，之后再对外开放。其余申请需填写理由，开发者在社区的「审核注册」中处理，通过后玩家才能登录。新关卡和首解都绑定账号 ID。
+
+默认数据库为 `~/.word-gunmu/community.sqlite`，可通过 `WG_DB` 指定持久化位置。使用单进程运行。上线时停服后安全迁移该库，配置 `WG_ORIGIN` 为完整 HTTPS 站点来源，在反向代理中覆盖客户端 IP 请求头，代理到本机 `PORT`（默认 8787）。不要公开数据库或把它提交到 Git。静态站的旧版共享令牌应在切换前撤销。
+
+旧题库需人工核对归属。作者账号激活后，备份数据库，在仓库目录运行以下命令，将示例账号替换为实际账号。导入会保留历史统计，拒绝覆盖已有 ID。
+
+```sh
+git fetch origin community
+git show origin/community:community/db.json | node import-community.mjs lvl_mxklfd2u12acd8=playerA lvl_mxklfe3d57a47d=playerB
+```
+
+下文的 Gitee 静态版和 EdgeOne 旧部署使用独立存储。自动创建首位开发者仅适用于上述 SQLite 账号版。
+
 ## 已实现
 
 - **出题编辑器**

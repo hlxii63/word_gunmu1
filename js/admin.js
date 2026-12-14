@@ -134,6 +134,7 @@
           '<div class="admin-row-title">' + UI.escapeHtml(user.displayName || user.username) +
             ' <span class="muted mono">@' + UI.escapeHtml(user.username) + '</span></div>' +
           '<div class="admin-row-meta">提交于 ' + UI.formatDate(user.createdAt) + ' · 角色 ' + roleLabel(user.role) + '</div>' +
+          '<p style="white-space:pre-wrap;overflow-wrap:anywhere">注册理由：' + UI.escapeHtml(user.registrationReason || '旧申请未填写') + '</p>' +
         '</div>' +
         '<div class="btn-row">' +
           '<button class="btn btn-primary btn-sm" data-act="approve" data-id="' + user.id + '">通过</button>' +
@@ -153,14 +154,10 @@
         actions.push('<button class="btn btn-ghost btn-sm" data-act="reject" data-id="' + user.id + '">拒绝</button>');
       } else if (user.status === 'restricted') {
         actions.push('<button class="btn btn-primary btn-sm" data-act="unrestrict" data-id="' + user.id + '">解除限制</button>');
-      } else if (user.status === 'active') {
+      } else if (!isSelf && user.status === 'active') {
         actions.push('<button class="btn btn-ghost btn-sm" data-act="restrict" data-id="' + user.id + '">限制</button>');
       } else if (user.status === 'rejected') {
         actions.push('<button class="btn btn-primary btn-sm" data-act="approve" data-id="' + user.id + '">重新通过</button>');
-      }
-      if (!isSelf && user.status === 'active') {
-        actions.push('<button class="btn btn-ghost btn-sm" data-act="role" data-id="' + user.id + '">' +
-          (user.role === 'developer' ? '设为玩家' : '设为开发者') + '</button>');
       }
       return '<div class="admin-row">' +
         '<div class="admin-row-main">' +
@@ -243,20 +240,6 @@
       return run(() => API.adminUserAction(id, 'restrict', { reason }), btn, '账号已限制。');
     }
     if (act === 'unrestrict') return run(() => API.adminUserAction(id, 'unrestrict', {}), btn, '账号已解除限制。');
-    if (act === 'role') {
-      const user = state.users.find(item => item.id === id);
-      if (!user) return;
-      const toDev = user.role !== 'developer';
-      const ok = await UI.confirm({
-        title: toDev ? '设为开发者' : '设为玩家',
-        message: toDev ? '将「' + user.username + '」设为开发者？' : '将「' + user.username + '」设为普通玩家？',
-        detail: toDev ? '开发者可以审核注册、限制账号、下架关卡；仍然看不到别人的标答。' : '对方将失去开发者后台权限。',
-        danger: !toDev,
-        okLabel: toDev ? '设为开发者' : '设为玩家'
-      });
-      if (!ok) return;
-      return run(() => API.adminUserAction(id, 'role', { role: toDev ? 'developer' : 'player' }), btn, '角色已更新。');
-    }
     if (act === 'hide') return run(() => API.adminLevelAction(id, 'hide'), btn, '关卡已下架。');
     if (act === 'publish') return run(() => API.adminLevelAction(id, 'publish'), btn, '关卡已恢复发布。');
     if (act === 'delete-level') {

@@ -49,7 +49,7 @@
         <button class="segmented-btn" id="registerTab" type="button" role="tab" aria-selected="false" data-tab="register">注册</button>
       </div>
 
-      <form class="account-form" id="loginForm" autocomplete="on">
+      <form class="account-form hidden" method="post" id="loginForm" autocomplete="on">
         <div class="field">
           <label for="loginUsername">用户名</label>
           <input class="input" id="loginUsername" name="username" maxlength="24" autocomplete="username" required spellcheck="false">
@@ -62,14 +62,10 @@
         <p class="account-hint" id="loginHint">还没有账号？<button class="text-btn" type="button" data-goto="register">注册一个</button></p>
       </form>
 
-      <form class="account-form hidden" id="registerForm" autocomplete="on">
+      <form class="account-form hidden" method="post" id="registerForm" autocomplete="on">
         <div class="field">
           <label for="registerUsername">用户名</label>
           <input class="input" id="registerUsername" name="username" maxlength="24" minlength="3" autocomplete="username" required spellcheck="false" placeholder="3–24 位字母、数字或下划线">
-        </div>
-        <div class="field">
-          <label for="registerDisplay">显示名称 <span class="muted small">可选</span></label>
-          <input class="input" id="registerDisplay" name="displayName" maxlength="24" autocomplete="nickname" placeholder="其他玩家看到的名字">
         </div>
         <div class="field">
           <label for="registerPassword">密码</label>
@@ -79,8 +75,12 @@
           <label for="registerPassword2">确认密码</label>
           <input class="input" id="registerPassword2" name="password2" type="password" maxlength="128" autocomplete="new-password" required>
         </div>
+        <div class="field" id="reasonField">
+          <label for="registerReason">注册理由</label>
+          <textarea class="input" style="height:auto" rows="3" maxlength="500" required id="registerReason" name="reason" placeholder="告诉开发者你为什么想加入，最多 500 字。仅开发者可见。"></textarea>
+        </div>
         <button class="btn btn-primary btn-block" id="registerBtn" type="submit">提交注册申请</button>
-        <p class="account-hint">注册后需要开发者审核。通过前可以浏览和试玩，但不能上传或保存社区进度。</p>
+        <p class="account-hint" id="registerHint">审核通过后即可登录。等待期间可作为游客浏览和试玩。</p>
       </form>
 
       <div class="account-signed-in hidden" id="signedIn">

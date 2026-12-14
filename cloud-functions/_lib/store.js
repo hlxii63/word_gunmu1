@@ -9,6 +9,8 @@ import { getStore } from '@edgeone/pages-blob';
 const NAMESPACE = 'wordgunmu';
 let store = null;
 
+export function useStore(adapter) { store = adapter; }
+
 export function dataStore() {
   if (globalThis.__WORDGUNMU_TEST_STORE__) return globalThis.__WORDGUNMU_TEST_STORE__;
   if (!store) store = getStore(NAMESPACE);

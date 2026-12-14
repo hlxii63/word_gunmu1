@@ -73,8 +73,8 @@
     return data;
   }
 
-  async function register(username, password, displayName) {
-    const data = await request('auth/register', { method: 'POST', body: { username, password, displayName } });
+  async function register(username, password, reason) {
+    const data = await request('auth/register', { method: 'POST', body: { username, password, reason } });
     setMe(data.user);
     return data;
   }

@@ -149,6 +149,7 @@
         '<span class="user-avatar">' + UI.escapeHtml(initial) + '</span>' +
         '<span class="user-chip-text"><strong>' + UI.escapeHtml(user.displayName || user.username) + '</strong><small>' + role + '</small></span>' +
       '</a>';
+    if (user.role === 'developer' && active) els.authSlot.insertAdjacentHTML('beforeend', '<a class="btn btn-soft btn-sm" href="admin.html">审核注册</a>');
     if (els.uploadLink) els.uploadLink.href = active ? 'upload.html' : 'account.html?next=upload.html';
     if (els.heroUpload) els.heroUpload.href = active ? 'upload.html' : 'account.html?next=upload.html';
     if (user.status === 'pending') {

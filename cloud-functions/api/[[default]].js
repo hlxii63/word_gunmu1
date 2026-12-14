@@ -4,9 +4,9 @@ import {
   ensureSeed, currentSession, requireUser, publicUser, createSession, sessionCookie,
   clearSessionCookie, hashPassword, verifyPassword, validUsername, validPassword,
   usernameKey, userByName, userById,
-  audit, nowIso, newId, isDeveloper, isHttps, clientIpHash, SEED_USERNAME
+  audit, nowIso, newId, isDeveloper, clientIpHash
 } from '../_lib/util.js';
-import { readJson, writeJson, remove } from '../_lib/store.js';
+import { dataStore, readJson, writeJson, remove, withLock } from '../_lib/store.js';
 import {
   loadLevel, loadStats, publicLevel, publicStats, publicProgress,
   recordStart, verifyPath, touchProgress, getLevelAnswer, createLevel,
@@ -55,7 +55,7 @@ async function route(ctx) {
 
   if (parts[0] === 'health' && method === 'GET') {
     const seed = await readJson('meta/seed-v1.json');
-    return json({ ok: true, service: 'word-gunmu', version: 2, seeded: !!seed, now: nowIso() });
+    return json({ ok: true, service: 'word-gunmu', version: 3, seeded: !!seed, firstRegistration: !seed && !!dataStore().registerUser, now: nowIso() });
   }
 
   if (parts[0] === 'auth') {
@@ -98,44 +98,30 @@ async function authRoute(ctx, parts, method) {
     const body = await readBody(request);
     const username = String(body.username == null ? '' : body.username).trim();
     const password = String(body.password == null ? '' : body.password);
-    const displayName = String(body.displayName == null ? '' : body.displayName).trim().slice(0, 24) || username;
+    const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
     if (!validUsername(username)) throw new HttpError(400, 'invalid_username', '用户名需为 3–24 位字母、数字或下划线。');
     if (!validPassword(password)) throw new HttpError(400, 'invalid_password', '密码需为 8–128 位。');
-    const lower = usernameKey(username);
-    const created = await (async () => {
-      let user;
-      await withNameLock(lower, async () => {
-        const existing = await userByName(username);
-        if (existing) throw new HttpError(409, 'username_taken', '这个用户名已被使用。');
-        const id = newId('usr');
-        const at = nowIso();
-        user = {
-          id,
-          username,
-          usernameLower: lower,
-          displayName,
-          passwordHash: await hashPassword(password),
-          role: 'player',
-          status: 'pending',
-          bio: '',
-          createdAt: at,
-          approvedAt: null,
-          approvedBy: null,
-          lastLoginAt: at
-        };
-        await writeJson('users/' + id + '.json', user);
-        await writeJson('users/by-name/' + lower + '.json', { id });
-      });
-      return user;
-    })();
-    const { token } = await createSession(created, request);
-    await audit(request, created, 'user.register', 'user', created.id, { username: created.username });
-    return json({
-      ok: true,
-      user: publicUser(created),
-      pending: true,
-      message: '注册申请已提交，等待开发者审核。通过后即可上传关卡。'
-    }, 201, { 'Set-Cookie': sessionCookie(token, request) });
+    if (reason.length > 500) throw new HttpError(400, 'invalid_reason', '注册理由最多 500 字。');
+    const user = {
+      id: newId('usr'), username, usernameLower: usernameKey(username), displayName: username,
+      passwordHash: await hashPassword(password), registrationReason: reason,
+      role: 'player', status: 'pending', bio: '', createdAt: nowIso(), approvedAt: null, approvedBy: null
+    };
+    // SQLite 在同一个写事务内决定首号、校验重名并保存账号。旧 Blob 部署保留原开发者。
+    const store = dataStore();
+    if (store.registerUser) store.registerUser(user);
+    else await withLock('register:' + user.usernameLower, async () => {
+      if (!reason) throw new HttpError(400, 'missing_reason', '请填写注册理由。');
+      if (await userByName(username)) throw new HttpError(409, 'username_taken', '这个用户名已被使用。');
+      await writeJson('users/' + user.id + '.json', user);
+      await writeJson('users/by-name/' + user.usernameLower + '.json', { id: user.id });
+    });
+    await audit(request, user, 'user.register', 'user', user.id, { username });
+    if (user.status === 'pending') return json({ ok: true, pending: true,
+      message: '申请已提交。请在开发者审核通过后用此账号登录。' }, 202);
+    const { token } = await createSession(user, request);
+    return json({ ok: true, user: publicUser(user), pending: false,
+      message: '已创建唯一开发者账号。' }, 201, { 'Set-Cookie': sessionCookie(token, request) });
   }
 
   if (action === 'login' && method === 'POST') {
@@ -149,9 +135,8 @@ async function authRoute(ctx, parts, method) {
     const user = await userByName(username);
     const ok = !!user && await verifyPassword(password, user.passwordHash);
     if (!ok) throw new HttpError(401, 'bad_credentials', '用户名或密码不正确。');
+    if (user.status === 'pending') throw new HttpError(403, 'approval_pending', '注册申请正在等待开发者审核。');
     if (user.status === 'rejected') throw new HttpError(403, 'account_rejected', '这个账号的申请未通过。');
-    user.lastLoginAt = nowIso();
-    await writeJson('users/' + user.id + '.json', user);
     const { token } = await createSession(user, request);
     await audit(request, user, 'user.login', 'user', user.id, {});
     return json({ ok: true, user: publicUser(user) }, 200, { 'Set-Cookie': sessionCookie(token, request) });
@@ -169,22 +154,6 @@ async function authRoute(ctx, parts, method) {
   }
 
   throw new HttpError(404, 'not_found', '接口不存在。');
-}
-
-const nameLocks = new Map();
-
-async function withNameLock(key, fn) {
-  const prev = nameLocks.get(key) || Promise.resolve();
-  let release;
-  const next = new Promise(resolve => { release = resolve; });
-  const chain = prev.then(() => next);
-  nameLocks.set(key, chain);
-  await prev;
-  try { return await fn(); }
-  finally {
-    release();
-    if (nameLocks.get(key) === chain) nameLocks.delete(key);
-  }
 }
 
 async function levelRoute(ctx, parts, method) {
@@ -384,58 +353,56 @@ async function adminRoute(ctx, parts, method) {
     if (parts.length === 1 && method === 'GET') {
       const q = new URL(request.url).searchParams;
       const rows = await listUsers({ status: q.get('status') || '', q: q.get('q') || '' });
-      return json({ ok: true, users: rows.map(publicUser) });
+      return json({ ok: true, users: rows.map(user => ({ ...publicUser(user), registrationReason: user.status === 'pending' ? user.registrationReason || '' : '' })) });
     }
     const targetId = parts[1];
     const action = parts[2];
     if (!targetId || !action) throw new HttpError(404, 'not_found', '接口不存在。');
-    const target = await userById(targetId);
-    if (!target) throw new HttpError(404, 'user_not_found', '用户不存在。');
-    if (target.id === current.user.id && ['restrict', 'reject', 'role'].includes(action)) {
-      throw new HttpError(400, 'self_action', '不能对自己执行这个操作。');
-    }
-    assertSameOrigin(request);
-    assertWriteHeader(request);
-    if (method !== 'POST') throw new HttpError(405, 'method_not_allowed', '不支持的请求方法。');
-    const body = await readBody(request);
-    if (action === 'approve') {
-      target.status = 'active';
-      target.approvedAt = nowIso();
-      target.approvedBy = current.user.username;
-      target.restrictedReason = '';
-      await writeJson('users/' + target.id + '.json', target);
-      await audit(request, current.user, 'user.approve', 'user', target.id, { username: target.username });
-      return json({ ok: true, user: publicUser(target) });
-    }
-    if (action === 'reject') {
-      target.status = 'rejected';
-      target.restrictedReason = String(body.reason || '').slice(0, 200);
-      await writeJson('users/' + target.id + '.json', target);
-      await audit(request, current.user, 'user.reject', 'user', target.id, { username: target.username });
-      return json({ ok: true, user: publicUser(target) });
-    }
-    if (action === 'restrict') {
-      target.status = 'restricted';
-      target.restrictedReason = String(body.reason || '').slice(0, 200);
-      await writeJson('users/' + target.id + '.json', target);
-      await audit(request, current.user, 'user.restrict', 'user', target.id, { username: target.username, reason: target.restrictedReason });
-      return json({ ok: true, user: publicUser(target) });
-    }
-    if (action === 'unrestrict') {
-      target.status = 'active';
-      target.restrictedReason = '';
-      await writeJson('users/' + target.id + '.json', target);
-      await audit(request, current.user, 'user.unrestrict', 'user', target.id, { username: target.username });
-      return json({ ok: true, user: publicUser(target) });
-    }
-    if (action === 'role') {
-      const role = body.role === 'developer' ? 'developer' : 'player';
-      target.role = role;
-      await writeJson('users/' + target.id + '.json', target);
-      await audit(request, current.user, 'user.role', 'user', target.id, { username: target.username, role });
-      return json({ ok: true, user: publicUser(target) });
-    }
-    throw new HttpError(404, 'not_found', '接口不存在。');
+    return withLock('review:' + targetId, async () => {
+      const target = await userById(targetId);
+      if (!target) throw new HttpError(404, 'user_not_found', '用户不存在。');
+      if (target.role === 'developer' || action === 'role') {
+        throw new HttpError(400, 'self_action', '不能对自己执行这个操作。');
+      }
+      assertSameOrigin(request);
+      assertWriteHeader(request);
+      if (method !== 'POST') throw new HttpError(405, 'method_not_allowed', '不支持的请求方法。');
+      const body = await readBody(request);
+      const allowed = { approve: ['pending', 'rejected'], reject: ['pending'], restrict: ['active'], unrestrict: ['restricted'] };
+      if (!Object.hasOwn(allowed, action) || !allowed[action].includes(target.status)) {
+        throw new HttpError(409, 'invalid_transition', '账号状态已变化，请刷新。');
+      }
+      if (action === 'approve') {
+        target.status = 'active';
+        target.approvedAt = nowIso();
+        target.approvedBy = current.user.username;
+        target.restrictedReason = '';
+        await writeJson('users/' + target.id + '.json', target);
+        await audit(request, current.user, 'user.approve', 'user', target.id, { username: target.username });
+        return json({ ok: true, user: publicUser(target) });
+      }
+      if (action === 'reject') {
+        target.status = 'rejected';
+        target.restrictedReason = String(body.reason || '').slice(0, 200);
+        await writeJson('users/' + target.id + '.json', target);
+        await audit(request, current.user, 'user.reject', 'user', target.id, { username: target.username });
+        return json({ ok: true, user: publicUser(target) });
+      }
+      if (action === 'restrict') {
+        target.status = 'restricted';
+        target.restrictedReason = String(body.reason || '').slice(0, 200);
+        await writeJson('users/' + target.id + '.json', target);
+        await audit(request, current.user, 'user.restrict', 'user', target.id, { username: target.username, reason: target.restrictedReason });
+        return json({ ok: true, user: publicUser(target) });
+      }
+      if (action === 'unrestrict') {
+        target.status = 'active';
+        target.restrictedReason = '';
+        await writeJson('users/' + target.id + '.json', target);
+        await audit(request, current.user, 'user.unrestrict', 'user', target.id, { username: target.username });
+        return json({ ok: true, user: publicUser(target) });
+      }
+    });
   }
 
   if (parts[0] === 'levels') {
@@ -476,7 +443,7 @@ async function adminRoute(ctx, parts, method) {
     return json({
       ok: true,
       pendingUsers: users.filter(user => user.status === 'pending').length,
-      users: users.length,
+      users: users.filter(user => ['active', 'restricted'].includes(user.status)).length,
       levels: levels.total,
       completions: levels.items.reduce((n, level) => n + level.stats.completed, 0)
     });
@@ -487,7 +454,7 @@ async function adminRoute(ctx, parts, method) {
 
 export async function onRequest(ctx) {
   try {
-    await ensureSeed(ctx.env);
+    if (!dataStore().registerUser) await ensureSeed(ctx.env);
     return await route(ctx);
   } catch (err) {
     if (err instanceof HttpError) {
