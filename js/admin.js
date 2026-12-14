@@ -32,23 +32,8 @@
       statCompletions: document.getElementById('statCompletions'),
       pendingCount: document.getElementById('pendingCount')
     };
-    const host = await WGHost.probe();
-    if (host.static) {
-      WGHost.banner();
-      const foot = document.querySelector('.foot-note');
-      if (foot) foot.classList.add('hide');
-      els.gate.hidden = false;
-      els.gateText.textContent = '纯静态版没有后端，开发者后台不可用。' +
-        (host.reason ? '（' + host.reason + '）' : '');
-      return;
-    }
-    if (host.mode === 'gitee') {
-      els.gate.hidden = false;
-      els.gateText.textContent = '共享令牌模式没有账号系统，也就没有后台：审核、封禁这类操作请直接在 Gitee 仓库里改数据，' +
-        '或者换成真正的社区后端（EdgeOne）。';
-      return;
-    }
-    state.me = await API.me(true);
+    state.me = await WGHost.member();
+    if (!state.me) return;
     renderAuth();
     if (!state.me || state.me.role !== 'developer' || state.me.status !== 'active') {
       els.gate.hidden = false;
@@ -184,7 +169,7 @@
           '<div class="admin-row-title">' + UI.escapeHtml(level.title) +
             ' <span class="status-pill ' + (level.status === 'published' ? 'good' : 'warn') + '">' + (level.status === 'published' ? '已发布' : '已下架') + '</span></div>' +
           '<div class="admin-row-meta">' +
-            '作者 ' + UI.escapeHtml(level.author.displayName) +
+            '作者 ' + UI.escapeHtml(level.needsAuthor ? '待绑定' : level.author.displayName) +
             ' · ' + level.wordCount + ' 词 · 难度 ' + level.difficulty +
             ' · ' + level.stats.players + ' 人挑战 · ' + level.stats.completed + ' 人通关' +
             ' · 发布 ' + UI.formatDate(level.publishedAt) +
@@ -194,7 +179,10 @@
           (level.status === 'published'
             ? '<button class="btn btn-ghost btn-sm" data-act="hide" data-id="' + level.id + '">下架</button>'
             : '<button class="btn btn-primary btn-sm" data-act="publish" data-id="' + level.id + '">恢复</button>') +
-          '<button class="btn btn-ghost btn-sm" data-act="delete-level" data-id="' + level.id + '" data-title="' + UI.escapeHtml(level.title) + '">删除</button>' +
+          (level.needsAuthor ? '<select class="input" aria-label="指定作者"><option value="">选择已审核账号</option>' +
+            state.users.filter(u => u.status === 'active').map(u => '<option value="' + UI.escapeHtml(u.id) + '">' + UI.escapeHtml(u.username) + '</option>').join('') +
+            '</select><button class="btn btn-primary btn-sm" data-act="bind" data-id="' + level.id + '">绑定作者</button>' : '') +
+          (level.canDelete ? '<button class="btn btn-ghost btn-sm" data-act="delete-level" data-id="' + level.id + '" data-title="' + UI.escapeHtml(level.title) + '">删除</button>' : '') +
         '</div>' +
       '</div>'
     ).join('') + '</div>';
@@ -235,13 +223,22 @@
       return run(() => API.adminUserAction(id, 'reject', { reason }), btn, '已拒绝该申请。');
     }
     if (act === 'restrict') {
-      const reason = await askReason('限制账号', '限制后该账号可以浏览，但不能上传或保存进度。', '限制', true);
+      const reason = await askReason('限制账号', '限制后该账号无法进入社区。', '限制', true);
       if (reason === null) return;
       return run(() => API.adminUserAction(id, 'restrict', { reason }), btn, '账号已限制。');
     }
     if (act === 'unrestrict') return run(() => API.adminUserAction(id, 'unrestrict', {}), btn, '账号已解除限制。');
     if (act === 'hide') return run(() => API.adminLevelAction(id, 'hide'), btn, '关卡已下架。');
     if (act === 'publish') return run(() => API.adminLevelAction(id, 'publish'), btn, '关卡已恢复发布。');
+    if (act === 'bind') {
+      const userId = btn.parentElement.querySelector('select').value;
+      const user = state.users.find(u => u.id === userId);
+      const level = state.levels.find(l => l.id === id);
+      if (!user) return UI.toast('请先选择作者账号。', 'warn');
+      if (!await UI.confirm({ title: '确认绑定作者', message: '将「' + level.title + '」绑定给 @' + user.username + '？',
+        detail: '该账号将能查看标答、删除关卡，且试玩不再贡献进度。绑定后不能直接改绑。', okLabel: '确认绑定' })) return;
+      return run(() => API.adminLevelAction(id, 'bind', { userId }), btn, '已绑定作者。');
+    }
     if (act === 'delete-level') {
       const title = btn.dataset.title || '这个关卡';
       const ok = await UI.confirm({
@@ -309,6 +306,7 @@
   }
   function actionLabel(action) {
     return ({
+      'level.bind': '绑定作者',
       'user.register': '提交注册',
       'user.login': '登录',
       'user.logout': '退出',

@@ -7,18 +7,7 @@
 
   // 探测同源 /api/health。纯静态托管（GitHub Pages / 本机 http.server）没有这个接口，
   // 返回 404 HTML；用超时兜底，避免离线时一直转圈。
-  // Gitee 仓库后端的社区走 api-gitee.js，不需要探测同源接口。
-  function backedByGitee() {
-    return !!(root.WGAPI && root.WGAPI.backend === 'gitee');
-  }
-
   function probe() {
-    if (backedByGitee()) {
-      state.checked = true;
-      state.ok = true;
-      state.mode = 'gitee';
-      return Promise.resolve(snapshot());
-    }
     if (state.checked) return Promise.resolve(snapshot());
     if (inflight) return inflight;
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
@@ -86,5 +75,18 @@
     return bar;
   }
 
-  root.WGHost = { probe, isStatic, banner, state };
+  function login() {
+    const next = location.pathname.split('/').pop() + location.search;
+    location.replace('account.html?next=' + encodeURIComponent(next));
+  }
+
+  async function member() {
+    const host = await probe();
+    const user = host.ok && await root.WGAPI.me(true);
+    if (!user || user.status !== 'active') { login(); return null; }
+    addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+    return user;
+  }
+
+  root.WGHost = { member, login, probe, isStatic, banner, state };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

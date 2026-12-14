@@ -80,7 +80,7 @@
           <textarea class="input" style="height:auto" rows="3" maxlength="500" required id="registerReason" name="reason" placeholder="告诉开发者你为什么想加入，最多 500 字。仅开发者可见。"></textarea>
         </div>
         <button class="btn btn-primary btn-block" id="registerBtn" type="submit">提交注册申请</button>
-        <p class="account-hint" id="registerHint">审核通过后即可登录。等待期间可作为游客浏览和试玩。</p>
+        <p class="account-hint" id="registerHint">审核通过后即可登录。请先登录再进入社区。</p>
       </form>
 
       <div class="account-signed-in hidden" id="signedIn">
@@ -100,7 +100,7 @@
       </div>
 
       <div class="callout callout-info" id="pendingNotice" hidden>
-        <span>账号正在等待开发者审核。审核通过后，社区上传和进度保存会自动解锁；现在仍可以先浏览社区关卡。</span>
+        <span>账号正在等待开发者审核。审核通过后，社区上传和进度保存会自动解锁；请在审核通过后登录。</span>
       </div>
       <div class="callout callout-warn" id="restrictedNotice" hidden>
         <span id="restrictedText">账号当前被限制，暂时不能进行社区操作。</span>
@@ -117,7 +117,6 @@
   <script defer src="js/ui.js"></script>
   <script defer src="js/community-config.js"></script>
   <script defer src="js/api.js"></script>
-  <script defer src="js/api-gitee.js"></script>
   <script defer src="js/host.js"></script>
   <script defer src="js/account.js"></script>
 </body>

@@ -41,6 +41,7 @@
     }
     if (!response.ok || !data || data.ok === false) {
       const err = (data && data.error) || {};
+      if (!path.startsWith('auth/') && (response.status === 401 || err.code === 'account_restricted')) root.WGHost.login();
       throw new ApiError(err.message || '请求失败。', {
         status: response.status,
         code: err.code || 'request_failed',
@@ -174,10 +175,10 @@
     return request('admin/levels');
   }
 
-  function adminLevelAction(id, action) {
+  function adminLevelAction(id, action, body) {
     return request('admin/levels/' + encodeURIComponent(id) + '/' + action, {
       method: 'POST',
-      body: {}
+      body: body || {}
     });
   }
 

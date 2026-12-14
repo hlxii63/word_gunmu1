@@ -50,7 +50,8 @@ async function main() {
   delete globalThis.__WORDGUNMU_TEST_STORE__;
   const { openStore } = await import('../sqlite-store.mjs');
   const { useStore } = await import('../cloud-functions/_lib/store.js');
-  useStore(openStore(':memory:'));
+  const db = openStore(':memory:');
+  useStore(db);
   assert.equal((await api('GET','health')).json.firstRegistration, true);
   const candidates = ['founder1','founder2'];
   const race = await Promise.all(candidates.map(username => api('POST','auth/register', {username, password: ENV.SEED_ADMIN_PASSWORD, reason: '竞选'})));
@@ -59,6 +60,7 @@ async function main() {
   assert.equal((await api('GET','health')).json.firstRegistration, false);
   const adminCookie = cookie;
   cookie = '';
+  for (const route of ['community','levels','players','levels/lvl_abcdef/stats']) assert.equal((await api('GET', route)).status,401);
   const applicant = { username: 'tester', password: 'password-123' };
   assert.equal((await api('POST','auth/register',applicant)).status,400);
   res = await api('POST', 'auth/register', {...applicant, reason: '我要参加', role: 'developer'});
@@ -104,6 +106,9 @@ async function main() {
   assert.ok(res.json.items.some(level => level.id === levelId));
 
   cookie = '';
+  for (const action of ['start','verify','check']) assert.equal((await api('POST','levels/'+levelId+'/'+action,{})).status,401);
+  assert.equal((await api('DELETE','levels/'+levelId)).status,401);
+  assert.equal((await api('GET','levels/'+levelId)).status,401);
   res = await api('POST', 'auth/login', { username: 'tester', password: 'password-123' });
   assert.equal(res.status, 200);
 
@@ -125,6 +130,10 @@ async function main() {
 
   res = await api('GET', 'levels/' + levelId + '/answers');
   assert.equal(res.status, 403, '非作者不能读取标答');
+  const testerCookie = cookie;
+  const adminPath = 'admin/levels/' + levelId + '/';
+  assert.equal((await api('DELETE','levels/'+levelId)).status,403);
+  assert.equal((await api('POST',adminPath+'bind',{userId:pending.id})).status,403);
 
   cookie = '';
   res = await api('POST', 'auth/login', { username: founder, password: ENV.SEED_ADMIN_PASSWORD });
@@ -137,6 +146,23 @@ async function main() {
   assert.equal(res.status, 200);
   assert.equal(res.json.overview.levels, 1);
 
+  const bind = id => api('POST',adminPath+'bind',{userId:id});
+  assert.equal((await bind(pending.id)).status,409);
+  const key = 'levels/'+levelId+'.json';
+  const original = db.get(key);
+  db.setJSON(key,{...original,authorId:null});
+  assert.equal((await api('GET','admin/levels')).json.items[0].needsAuthor,true);
+  assert.equal((await bind(other.id)).status,400);
+  assert.equal((await bind(pending.id)).status,200);
+  assert.equal((await bind(original.authorId)).status,409);
+  assert.equal((await api('DELETE','levels/'+levelId)).status,403);
+  assert.equal((await api('POST',adminPath+'delete',{})).status,403);
+  db.setJSON('users/usr_former.json',{id:'usr_former',status:'deleted'});
+  db.setJSON(key,{...original,authorId:'usr_former'});
+  assert.equal((await bind(pending.id)).status,200);
+  cookie = testerCookie;
+  assert.equal((await api('GET','levels/'+levelId)).json.level.canDelete,true);
+  assert.equal((await api('GET','levels/'+levelId+'/answers')).status,200);
   res = await api('DELETE', 'levels/' + levelId);
   assert.equal(res.status, 200);
   res = await api('GET', 'levels/' + levelId);

@@ -3,6 +3,7 @@ import { readFile, mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, dirname, extname } from 'node:path';
 import { openStore } from './sqlite-store.mjs';
+import { currentSession } from './cloud-functions/_lib/util.js';
 import { useStore } from './cloud-functions/_lib/store.js';
 import { onRequest } from './cloud-functions/api/[[default]].js';
 
@@ -32,10 +33,18 @@ const server = createServer(async (req, res) => {
       return res.end(Buffer.from(await response.arrayBuffer()));
     }
     if (path === '/') path = '/index.html';
+    if (/^\/(community|admin|upload|player)\.html$/.test(path) ||
+        (path === '/play.html' && (url.searchParams.has('community') || url.searchParams.has('c')))) {
+      res.setHeader('Cache-Control', 'private, no-store');
+      const session = await currentSession(new Request(url, { headers: req.headers }));
+      if (session?.user.status !== 'active') {
+        return res.writeHead(303, { Location: '/account.html?next=' + encodeURIComponent(path.slice(1) + url.search) }).end();
+      }
+    }
     if (path === '/js/community-config.js') return res.writeHead(200, {'Content-Type': types['.js'], 'Cache-Control':'no-store'}).end('window.WGCOMMUNITY = {mode:"account"};');
     if (!/^\/(?:[a-z]+\.html|js\/[\w-]+\.js|css\/[\w-]+\.css|data\/[\w.-]+\.json|[\w-]+\.svg)$/.test(path)) return res.writeHead(404).end();
     const bytes = await readFile(new URL('.' + path, import.meta.url));
-    res.writeHead(200, { 'Content-Type': types[extname(path)] + '; charset=utf-8', 'Cache-Control': 'no-cache' }).end(bytes);
+    res.writeHead(200, { 'Content-Type': types[extname(path)] + '; charset=utf-8', 'Cache-Control': res.getHeader('Cache-Control') || 'no-cache' }).end(bytes);
   } catch (err) {
     res.writeHead(err.code === 'ENOENT' ? 404 : 500).end();
   }

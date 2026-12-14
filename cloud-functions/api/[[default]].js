@@ -10,7 +10,7 @@ import { dataStore, readJson, writeJson, remove, withLock } from '../_lib/store.
 import {
   loadLevel, loadStats, publicLevel, publicStats, publicProgress,
   recordStart, verifyPath, touchProgress, getLevelAnswer, createLevel,
-  deleteLevel, setLevelStatus, listLevels, listUsers, listAudit,
+  bindAuthor, needsAuthor, deleteLevel, setLevelStatus, listLevels, listUsers, listAudit,
   playerProfile, progressKey, userStatsKey, communityOverview
 } from '../_lib/service.js';
 
@@ -33,15 +33,6 @@ function clientKey(request) {
   return clientIpHash(request) || 'local';
 }
 
-async function viewerOf(request) {
-  try {
-    const current = await currentSession(request);
-    return current ? current.user : null;
-  } catch (_) {
-    return null;
-  }
-}
-
 async function route(ctx) {
   const { request } = ctx;
   const url = new URL(request.url);
@@ -62,12 +53,13 @@ async function route(ctx) {
     return authRoute(ctx, parts.slice(1), method);
   }
 
+  const current = await requireUser(request, { active: true });
   if (parts[0] === 'community' && parts.length === 1 && method === 'GET') {
     return json({ ok: true, overview: await communityOverview() });
   }
 
   if (parts[0] === 'levels') {
-    return levelRoute(ctx, parts.slice(1), method);
+    return levelRoute(ctx, parts.slice(1), method, current.user);
   }
 
   if (parts[0] === 'players') {
@@ -137,6 +129,7 @@ async function authRoute(ctx, parts, method) {
     if (!ok) throw new HttpError(401, 'bad_credentials', '用户名或密码不正确。');
     if (user.status === 'pending') throw new HttpError(403, 'approval_pending', '注册申请正在等待开发者审核。');
     if (user.status === 'rejected') throw new HttpError(403, 'account_rejected', '这个账号的申请未通过。');
+    if (user.status !== 'active') throw new HttpError(403, 'account_inactive', '此账号已停用。');
     const { token } = await createSession(user, request);
     await audit(request, user, 'user.login', 'user', user.id, {});
     return json({ ok: true, user: publicUser(user) }, 200, { 'Set-Cookie': sessionCookie(token, request) });
@@ -156,9 +149,8 @@ async function authRoute(ctx, parts, method) {
   throw new HttpError(404, 'not_found', '接口不存在。');
 }
 
-async function levelRoute(ctx, parts, method) {
+async function levelRoute(ctx, parts, method, viewer) {
   const { request } = ctx;
-  const viewer = await viewerOf(request);
 
   if (parts.length === 0) {
     if (method === 'GET') {
@@ -287,7 +279,7 @@ async function levelRoute(ctx, parts, method) {
     const current = await requireUser(request, { active: true });
     assertSameOrigin(request);
     assertWriteHeader(request);
-    if (!isDeveloper(current.user) && level.authorId !== current.user.id) {
+    if (level.authorId !== current.user.id) {
       throw new HttpError(403, 'not_owner', '只能删除自己的关卡。');
     }
     await deleteLevel(level, current.user, request);
@@ -407,30 +399,41 @@ async function adminRoute(ctx, parts, method) {
 
   if (parts[0] === 'levels') {
     if (parts.length === 1 && method === 'GET') {
-      const result = await listLevels({ viewer: current.user, includeAll: true, page: 1, limit: 100 });
+      const result = await listLevels({ viewer: current.user, includeAll: true, adminList: true });
+      await Promise.all(result.items.map(async row => {
+        row.needsAuthor = await needsAuthor({ authorId: row.author.id });
+      }));
       return json({ ok: true, ...result });
     }
     const id = parts[1];
     const action = parts[2];
     if (!id || !action) throw new HttpError(404, 'not_found', '接口不存在。');
-    const level = await loadLevel(id);
-    if (!level) throw new HttpError(404, 'level_not_found', '关卡不存在。');
-    assertSameOrigin(request);
-    assertWriteHeader(request);
-    if (method !== 'POST') throw new HttpError(405, 'method_not_allowed', '不支持的请求方法。');
-    if (action === 'hide') {
-      await setLevelStatus(level, 'hidden', current.user, request);
-      return json({ ok: true });
-    }
-    if (action === 'publish') {
-      await setLevelStatus(level, 'published', current.user, request);
-      return json({ ok: true });
-    }
-    if (action === 'delete') {
-      await deleteLevel(level, current.user, request);
-      return json({ ok: true });
-    }
-    throw new HttpError(404, 'not_found', '接口不存在。');
+    if (!/^lvl_[A-Za-z0-9]{6,40}$/.test(id)) throw new HttpError(404, 'not_found', '找不到关卡。');
+    return withLock('admin-level:' + id, async () => {
+      const level = await loadLevel(id);
+      if (!level) throw new HttpError(404, 'level_not_found', '关卡不存在。');
+      assertSameOrigin(request);
+      assertWriteHeader(request);
+      if (method !== 'POST') throw new HttpError(405, 'method_not_allowed', '不支持的请求方法。');
+      if (action === 'bind') {
+        const body = await readBody(request);
+        await bindAuthor(level, current.user, body.userId, request);
+        return json({ ok: true });
+      }
+      if (action === 'hide') {
+        await setLevelStatus(level, 'hidden', current.user, request);
+        return json({ ok: true });
+      }
+      if (action === 'publish') {
+        await setLevelStatus(level, 'published', current.user, request);
+        return json({ ok: true });
+      }
+      if (action === 'delete') {
+        await deleteLevel(level, current.user, request);
+        return json({ ok: true });
+      }
+      throw new HttpError(404, 'not_found', '接口不存在。');
+    });
   }
 
   if (parts[0] === 'audit' && method === 'GET') {

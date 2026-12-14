@@ -42,12 +42,7 @@
   async function boot() {
     const communityId = UI.getParam('community') || UI.getParam('c');
     if (communityId) {
-      const host = await WGHost.probe();
-      if (host.static) {
-        WGHost.banner();
-        showEmpty('这是纯静态版，社区关卡打不开（没有后端）。可以回本机关卡库选一关，或者导入题目 JSON 试玩。');
-        return;
-      }
+      if (!await WGHost.member()) return;
       try {
         await bootCommunity(communityId);
       } catch (err) {
@@ -115,13 +110,6 @@
     requestAnimationFrame(fitBoard);
     document.title = state.community.title + ' · 社区试玩 · 字格 Word Gunmu';
 
-    if (!me) {
-      UI.toast('游客模式：可以试玩，但进度不会保存，也不会计入全站统计。', 'info', 4600);
-    } else if (me.status === 'pending') {
-      UI.toast('账号正在等待审核：本局可以试玩，但进度不会计入全站统计。', 'info', 4600);
-    } else if (me.status === 'restricted') {
-      UI.toast('账号已被限制：本局可以试玩，但进度不会保存。', 'warn', 4600);
-    }
     if (state.restored && !allComplete()) {
       setTimeout(() => UI.toast('已恢复你在社区的进度。', 'success', 2400), 500);
     }

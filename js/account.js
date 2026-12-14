@@ -14,7 +14,6 @@
     nextUrl = safeNext(UI.getParam('next'));
     const host = await WGHost.probe();
     if (host.static) { renderStatic(host); return; }
-    if (host.mode === 'gitee') { renderShared(); return; }
     me = await API.me(true);
     bind();
     if (me) renderSignedIn();
@@ -30,57 +29,15 @@
     document.getElementById('registerForm').classList.add('hidden');
     document.getElementById('signedIn').classList.add('hidden');
     document.getElementById('signedInActions').classList.add('hidden');
-    document.getElementById('accountTitle').textContent = '纯静态版没有账号';
-    document.getElementById('accountSub').textContent = '当前托管环境（如 GitHub Pages）只有静态文件，没有后端，所以注册、登录和社区进度都用不了。';
+    document.getElementById('accountTitle').textContent = '社区登录 / 注册';
+    document.getElementById('accountSub').textContent = '当前站点未连接账号服务，社区暂未开放。';
     const status = document.getElementById('accountStatus');
     status.className = 'account-status';
-    status.innerHTML = '本机关卡库、编辑器和试玩不依赖账号，可以直接使用。' +
+    status.innerHTML = '本机关卡库、编辑器和本地试玩仍可使用。' +
       (host && host.reason ? '（' + UI.escapeHtml(host.reason) + '）' : '') +
       '<div class="btn-row" style="margin-top:12px"><a class="btn btn-primary" href="index.html">进入本机关卡库</a>' +
       '<a class="btn btn-ghost" href="editor.html">出题</a></div>';
     status.classList.remove('hidden');
-  }
-
-  // 共享令牌模式：没有账号，只有一枚写进社区的 Gitee 令牌。
-  function renderShared() {
-    document.getElementById('authTabs').classList.add('hidden');
-    document.getElementById('loginForm').classList.add('hidden');
-    document.getElementById('registerForm').classList.add('hidden');
-    document.getElementById('signedIn').classList.add('hidden');
-    document.getElementById('signedInActions').classList.add('hidden');
-    document.getElementById('accountTitle').textContent = '社区身份';
-    document.getElementById('accountSub').textContent = '当前用 Gitee 仓库当社区后端：所有人共用配置里的那一枚令牌。';
-    const status = document.getElementById('accountStatus');
-    const current = API.token();
-    const builtin = current && API.config && current === API.config.token;
-    status.className = 'account-status';
-    status.innerHTML =
-      '<p>现在' + (current
-        ? (builtin
-          ? '用的是打包在网页里的<strong>共享令牌</strong>：任何打开这个网页的人都能看到它，也都能投稿和删除。'
-          : '用的是<strong>本机粘贴的令牌</strong>，只存在这台设备的浏览器里（localStorage）。')
-        : '<strong>没有配置令牌</strong>，社区只能浏览和试玩。') + '</p>' +
-      '<p class="muted small">想换身份或收回权限：在这里粘一枚自己的 Gitee 私人令牌（只存本机）；留空保存＝回到内置共享令牌。' +
-        '要彻底关掉写入，把 <span class="mono">js/community-config.js</span> 里的 token 删掉再重新部署。</p>' +
-      '<div class="formula-row" style="margin-top:10px">' +
-        '<input id="giteeTokenInput" class="input mono" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴自己的 Gitee 私人令牌">' +
-        '<button id="giteeTokenSave" class="btn btn-primary" type="button">保存</button>' +
-      '</div>' +
-      '<div class="btn-row" style="margin-top:12px">' +
-        '<a class="btn btn-soft" href="community.html">去社区题库</a>' +
-        '<a class="btn btn-ghost" href="upload.html">投稿关卡</a>' +
-        '<a class="btn btn-ghost" href="https://gitee.com/profile/personal_access_tokens" target="_blank" rel="noopener">管理 Gitee 令牌</a>' +
-      '</div>';
-    status.classList.remove('hidden');
-    const input = document.getElementById('giteeTokenInput');
-    const save = document.getElementById('giteeTokenSave');
-    save.addEventListener('click', () => {
-      const value = input.value.trim();
-      API.setToken(value);
-      input.value = '';
-      UI.toast(value ? '已换用本机令牌。' : '已恢复内置共享令牌。', 'success');
-      setTimeout(() => location.reload(), 320);
-    });
   }
 
   function safeNext(value) {
@@ -124,7 +81,7 @@
     document.getElementById('reasonField').hidden = first;
     document.getElementById('registerReason').required = !first;
     document.getElementById('registerBtn').textContent = first ? '创建开发者账号' : '提交注册申请';
-    document.getElementById('registerHint').textContent = first ? '创建后，其他玩家需经你审核才能登录。' : '审核通过后即可登录。等待期间可作为游客浏览和试玩。';
+    document.getElementById('registerHint').textContent = first ? '创建后，其他玩家需经你审核才能登录。' : '审核通过后即可登录。请先登录再进入社区。';
     if (first && !login) document.getElementById('accountSub').textContent = '社区还没有账号。首位注册者将成为唯一开发者，无需填写理由。';
     document.getElementById('accountStatus').classList.add('hidden');
     document.getElementById('accountTitle').scrollIntoView({ block: 'nearest', behavior: UI.prefersReducedMotion() ? 'auto' : 'smooth' });
@@ -209,7 +166,7 @@
     try {
       await API.logout();
       me = null;
-      location.href = 'community.html';
+      location.replace('account.html');
     } catch (err) {
       UI.toast(err.message || '退出失败', 'error');
       UI.setBusy(btn, false);

@@ -43,65 +43,14 @@
       heroUpload: document.getElementById('heroUploadBtn'),
       uploadLink: document.getElementById('uploadLink')
     };
-    const host = await WGHost.probe();
-    if (host.static) { renderStatic(host); return; }
-    state.me = await API.me();
+    state.me = await WGHost.member();
+    if (!state.me) return;
     renderAuth();
-    if (host.mode === 'gitee') {
-      if (els.notice && els.notice.classList.contains('hide')) {
-        showNotice('info', '社区数据存在 Gitee 仓库里：所有人都用同一枚令牌，投稿和删除会直接写进仓库，没有审核环节。');
-      }
-      const desc = document.querySelector('.community-hero-copy .hero-desc');
-      if (desc) {
-        desc.textContent = '社区题库存在 Gitee 仓库里：关卡、标答和进度都由浏览器直接读写仓库，所以没有账号也没有审核。' +
-          '浏览和试玩对所有人生效，投稿会立刻出现在这里。';
-      }
-    }
     bindEvents();
     await load(1, true);
     setInterval(() => {
       if (state.items.length) renderList();
     }, 30000);
-  }
-
-  function renderStatic(host) {
-    WGHost.banner();
-    const stats = document.getElementById('communityStats');
-    if (stats) stats.classList.add('hide');
-    const toolbar = document.querySelector('.community-toolbar');
-    if (toolbar) toolbar.classList.add('hide');
-    const listHead = document.querySelector('.community-list-head');
-    if (listHead) listHead.classList.add('hide');
-    const footNote = document.querySelector('.foot-note');
-    if (footNote) footNote.firstElementChild.textContent = '纯静态版 · 本机关卡库、编辑器和试玩可直接使用';
-    els.listSub.textContent = '纯静态版 · 社区接口未连接';
-    els.listCount.textContent = '0';
-    els.loadMore.classList.add('hide');
-    els.grid.innerHTML = '';
-    els.empty.classList.remove('hide');
-    els.emptyTitle.textContent = '这是纯静态版';
-    els.emptyText.textContent = 'GitHub Pages 这类静态托管没有后端，所以社区题库、账号和全站进度都用不了。' +
-      (host && host.reason ? '（' + host.reason + '）' : '') +
-      '本机关卡库、编辑器和试玩都正常，可以先用它们出题和练手。';
-    const actions = els.empty.querySelector('.btn-row');
-    if (actions) {
-      actions.innerHTML =
-        '<a class="btn btn-primary" href="index.html">进入本机关卡库</a>' +
-        '<a class="btn btn-ghost" href="editor.html">出题</a>';
-    }
-    els.authSlot.innerHTML = '<span class="chip ghost">纯静态版</span>';
-    if (els.uploadLink) els.uploadLink.href = 'index.html';
-    const desc = document.querySelector('.community-hero-copy .hero-desc');
-    if (desc) desc.textContent = '当前是纯静态版：这张页面需要社区后端，所以题库和进度都读不到。本机关卡库、出题编辑器和试玩不受影响，可以先用它们。';
-    if (els.heroUpload) {
-      els.heroUpload.href = 'index.html';
-      els.heroUpload.textContent = '进入本机关卡库';
-    }
-    const heroGhost = document.querySelector('.community-hero-actions .btn-ghost');
-    if (heroGhost) {
-      heroGhost.href = 'editor.html';
-      heroGhost.textContent = '去出题';
-    }
   }
 
   function bindEvents() {
@@ -124,24 +73,6 @@
   function renderAuth() {
     const user = state.me;
     const active = user && user.status === 'active';
-    if (!user) {
-      els.authSlot.innerHTML = '<a class="btn btn-primary" href="account.html?next=community.html">登录 / 注册</a>';
-      if (els.uploadLink) els.uploadLink.href = 'account.html?next=upload.html';
-      if (els.heroUpload) els.heroUpload.href = 'account.html?next=upload.html';
-      showNotice('info', '游客可以浏览和试玩所有社区关卡。注册并通过开发者审核后，才能上传关卡、保存进度并计入全站统计。');
-      return;
-    }
-    if (user.shared) {
-      els.authSlot.innerHTML = '<button class="btn btn-soft btn-sm" type="button">' + UI.escapeHtml(user.displayName) + ' · 改昵称</button>';
-      els.authSlot.querySelector('button').onclick = () => {
-        const name = window.prompt('公开昵称（最多 20 字）。身份保存在本浏览器，修改昵称不改变已有署名。', user.displayName);
-        if (name !== null) {
-          state.me = API.setNickname(name);
-          renderAuth();
-        }
-      };
-      return;
-    }
     const initial = (user.displayName || user.username || '字').slice(0, 1).toUpperCase();
     const role = user.role === 'developer' ? '开发者' : user.status === 'pending' ? '待审核' : user.status === 'restricted' ? '已限制' : '玩家';
     els.authSlot.innerHTML =
@@ -267,9 +198,6 @@
     const actions = [
       '<a class="btn btn-soft btn-sm" href="play.html?community=' + encodeURIComponent(level.id) + '">' + UI.icon('play', 14) + '试玩</a>'
     ];
-    if (API.markLegacyAuthor && level.author.id === 'owner' && !level.isOwner) {
-      actions.push('<button type="button" class="btn btn-ghost btn-sm" data-act="legacy" data-id="' + UI.escapeHtml(level.id) + '">我是原作者</button>');
-    }
     if (level.canViewAnswers) {
       actions.push('<a class="btn btn-ghost btn-sm" href="play.html?community=' + encodeURIComponent(level.id) + '&answers=1" title="只有作者可以查看标答">' + UI.icon('flag', 14) + '标答对照</a>');
     }
@@ -280,7 +208,7 @@
       '<div class="community-card-top">' +
         '<div style="min-width:0">' +
           '<div class="community-card-title">' + UI.escapeHtml(level.title) + '</div>' +
-          '<div class="community-card-author">作者 <a href="' + authorHref + '">' + UI.escapeHtml(level.author.displayName) + '</a>' +
+          '<div class="community-card-author">作者 <a href="' + authorHref + '">' + UI.escapeHtml(level.author.displayName || '待绑定') + '</a>' +
             '<span class="dot"></span><span>' + UI.formatDate(level.publishedAt) + '</span>' +
             '<span class="dot"></span><span class="mono">' + level.width + ' × ' + level.height + '</span>' +
           '</div>' +
@@ -322,14 +250,6 @@
   }
 
   async function onGridClick(event) {
-    const legacy = event.target.closest('[data-act="legacy"]');
-    if (legacy) {
-      if (await UI.confirm({title:'在本机启用作者试玩？', message:'旧版没有保存个人身份。确认后，此浏览器在本关的解答将不再增加社区进度。', okLabel:'我是原作者'})) {
-        API.markLegacyAuthor(legacy.dataset.id);
-        await load(1, true);
-      }
-      return;
-    }
     const btn = event.target.closest('[data-act="delete"]');
     if (!btn) return;
     event.preventDefault();

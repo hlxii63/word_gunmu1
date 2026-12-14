@@ -162,7 +162,7 @@ export async function userByName(username) {
 }
 
 export async function userById(id) {
-  if (!id) return null;
+  if (typeof id !== 'string' || !/^usr_[a-z0-9]+$/i.test(id)) return null;
   return readJson('users/' + id + '.json');
 }
 
@@ -251,7 +251,7 @@ export async function currentSession(request) {
     return null;
   }
   const user = await userById(session.userId);
-  if (!user || ['pending', 'rejected'].includes(user.status)) return null;
+  if (!user || !['active', 'restricted'].includes(user.status)) return null;
   return { session, tokenHash, user };
 }
 

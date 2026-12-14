@@ -1,6 +1,6 @@
 import C from './core.cjs';
 import { readJson, writeJson, remove, listKeys, withLock } from './store.js';
-import { HttpError, newId, nowIso, sha256, isDeveloper, publicUser, audit } from './util.js';
+import { HttpError, newId, nowIso, sha256, isDeveloper, publicUser, userById, audit } from './util.js';
 
 export const MAX_LEVELS_PAGE = 30;
 export const MAX_WORDS = 120;
@@ -47,6 +47,23 @@ export function canManageLevel(user, level) {
   return !!user && (isDeveloper(user) || (!!level && level.authorId === user.id));
 }
 
+export async function needsAuthor(level) {
+  const author = await userById(level.authorId);
+  return !author || ['deleted', 'cancelled', 'deactivated'].includes(author.status);
+}
+
+export async function bindAuthor(level, actor, userId, request) {
+  if (!isDeveloper(actor)) throw new HttpError(403, 'developer_only', '只有开发者可以绑定作者。');
+  if (!await needsAuthor(level)) throw new HttpError(409, 'has_author', '关卡已有作者，不能改绑。');
+  const author = await userById(userId);
+  if (!author || author.status !== 'active') throw new HttpError(400, 'invalid_author', '请选择已通过审核的账号。');
+  const previous = level.authorId || null;
+  Object.assign(level, { authorId: author.id, authorName: author.displayName || author.username,
+    authorUsername: author.username, updatedAt: nowIso() });
+  await writeJson(levelKey(level.id), level);
+  await audit(request, actor, 'level.bind', 'level', level.id, { previous, username: author.username, title: level.title });
+}
+
 export function publicStats(level, stats) {
   return C.communityStats(level, stats);
 }
@@ -76,7 +93,7 @@ export function publicLevel(level, stats, viewer) {
     updatedAt: level.updatedAt,
     stats: publicStats(level, stats),
     isOwner: !!viewer && viewer.id === level.authorId,
-    canDelete: !!viewer && (isDeveloper(viewer) || viewer.id === level.authorId),
+    canDelete: !!viewer && viewer.id === level.authorId,
     canViewAnswers: canViewAnswer(viewer, level),
     canManage: !!viewer && isDeveloper(viewer)
   };
@@ -354,6 +371,7 @@ export async function createLevel(user, body, request) {
 }
 
 export async function deleteLevel(level, actor, request) {
+  if (!actor || actor.id !== level.authorId) throw new HttpError(403, 'not_owner', '只有作者可以删除关卡。');
   await remove(levelKey(level.id));
   await remove(answerKey(level.id));
   await remove(statsKey(level.id));
@@ -413,7 +431,7 @@ export async function listLevels(opts = {}) {
     return String(b.publishedAt || b.createdAt).localeCompare(String(a.publishedAt || a.createdAt));
   });
   const page = Math.max(1, Math.min(1000, Number(opts.page) || 1));
-  const limit = Math.max(1, Math.min(MAX_LEVELS_PAGE, Number(opts.limit) || 12));
+  const limit = opts.adminList && includeAll ? Math.max(items.length, 1) : Math.max(1, Math.min(MAX_LEVELS_PAGE, Number(opts.limit) || 12));
   const total = items.length;
   return { items: items.slice((page - 1) * limit, page * limit), total, page, limit };
 }

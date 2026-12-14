@@ -8,10 +8,10 @@ export function importLevels(db, snapshot, assignments) {
   db.transaction(() => {
     for (const [id, name] of Object.entries(assignments)) {
       const source = Object.values(snapshot.levels).find(level => level.id === id);
-      if (!/^lvl_[a-z0-9]{6,40}$/i.test(id) || !source?.answers || !validUsername(name)) throw Error('请核对关卡和账号 ' + id);
+      if (!/^lvl_[a-z0-9]{6,40}$/i.test(id) || !source?.answers || (name !== '-' && !validUsername(name))) throw Error('请核对关卡和账号 ' + id);
       if (db.get(`levels/${id}.json`)) throw Error('已有此关，取消导入 ' + id);
       const index = db.get(`users/by-name/${name.toLowerCase()}.json`);
-      const owner = index && db.get(`users/${index.id}.json`);
+      const owner = name === '-' ? { id: null, username: '', displayName: '待绑定', status: 'active' } : index && db.get(`users/${index.id}.json`);
       if (owner?.status !== 'active') throw Error('作者账号未激活 ' + name);
       const { answers, stats, ...level } = source;
       db.setJSON(`levels/${id}.json`, { ...level, authorId: owner.id, authorUsername: owner.username, authorName: owner.displayName });
